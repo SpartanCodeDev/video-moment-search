@@ -123,3 +123,58 @@ def test_video_index_round_trip():
     index.timings = {"total": 1.5}
     back = VideoIndex.from_dict(json.loads(json.dumps(index.to_dict())))
     assert back == index
+
+
+# --- T07: gates ----------------------------------------------------------------
+
+from vms.search import gated_norm_scores  # noqa: E402
+
+
+def _gated_index():
+    """5-s video where the silent / static windows have the HIGHEST raw scores (the notebook 02 problem).
+
+    Real gunshot at 2.0 s (raw .45), silence elsewhere (raw .55). Real closing at 2.0-2.5 s (raw .3),
+    frozen frames at 0-1 s (raw .34).
+    """
+    grid = grid_times(5.0, 0.25)
+    audible = np.isclose(grid, 2.0)
+    moving = (grid >= 2.0) & (grid <= 2.5)
+    gun = np.where(audible, 0.45, 0.55)
+    door = np.where(moving, 0.30, np.where(grid <= 1.0, 0.34, 0.16))
+    return VideoIndex(video_id="g", duration=5.0, step=0.25, grid=grid.tolist(),
+                      raw_scores={"gunshot": gun.tolist(), "door_closing": door.tolist()},
+                      audio_db=np.where(audible, -10.0, -200.0).tolist(),
+                      motion=np.where(moving, 5.0, 0.0).tolist())
+
+
+def test_gated_norm_scores(cfg):
+    index = _gated_index()
+    gun = gated_norm_scores(index, "gunshot", cfg)
+    assert np.all(gun[~np.isclose(index.grid, 2.0)] == 0.0) and gun[8] == pytest.approx(0.75)
+    door = gated_norm_scores(index, "door_closing", cfg)
+    moving = np.asarray(index.motion) >= cfg.motion_gate
+    assert np.all(door[~moving] == 0.0) and np.all(door[moving] > 0)
+
+
+def test_old_index_is_not_gated(cfg):
+    index = _gated_index()
+    index.audio_db, index.motion = [], []
+    assert np.all(gated_norm_scores(index, "gunshot", cfg) > 0)
+
+
+@pytest.mark.parametrize("method", ["overlap", "baseline"])
+def test_no_events_inside_gated_windows(cfg, method):
+    cfg = with_overrides(cfg, refine_sound_boundaries=False, baseline_threshold=0.5)
+    index = _gated_index()
+    r = search(index, "find the gunshot while the door closes", cfg, method=method)
+    assert len(r["results"]) == 1
+    s = r["results"][0]["sound"]
+    assert (s["start"], s["end"]) == (1.875, 2.125)
+    a = r["results"][0]["action"]
+    assert a["start"] >= 1.875 and a["end"] <= 2.625
+
+
+def test_gates_never_touch_supplied_events(cfg):
+    index = _gated_index()
+    index.supplied_events = {"gunshot": [Event("gt-snd-0", "gunshot", 4.0, 4.3, 1.0)]}
+    assert [(e.start, e.end) for e in class_events(index, "gunshot", cfg)] == [(4.0, 4.3)]

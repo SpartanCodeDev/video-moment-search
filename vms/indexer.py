@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import time
 
@@ -29,6 +30,19 @@ def video_id_for(path: str) -> str:
         for chunk in iter(lambda: f.read(1024 * 1024), b""):
             digest.update(chunk)
     return digest.hexdigest()[:16]
+
+
+def window_audio_db(env_db: np.ndarray, frame: float, grid, window: float) -> list[float]:
+    """Per grid point: the loudest 10-ms envelope frame starting inside [t - window/2, t + window/2).
+
+    -200.0 when no frame falls inside (e.g. a window completely past the end).
+    """
+    out = []
+    for t in grid:
+        i0 = max(0, math.ceil((t - window / 2) / frame - 1e-9))
+        i1 = min(len(env_db), math.ceil((t + window / 2) / frame - 1e-9))
+        out.append(float(np.max(env_db[i0:i1])) if i1 > i0 else -200.0)
+    return out
 
 
 def _unique(items: list[str]) -> list[str]:
@@ -74,6 +88,8 @@ class Indexer:
             "step": c.step, "audio_window": c.audio_window, "video_window": c.video_window,
             "video_frames": c.video_frames, "sample_rate": c.sample_rate,
             "clap_padding": c.clap_padding, "action_score_mode": c.action_score_mode,
+            # Silence trimming changes what CLAP hears. motion_gate is NOT here: it is used at search time.
+            "trim_silence": c.trim_silence, "silence_floor_db": c.silence_floor_db,
             "prompts": {label: cls.prompts for label, cls in c.classes.items()},
         }
         return hashlib.sha256(json.dumps(key, sort_keys=True).encode()).hexdigest()[:12]
@@ -133,6 +149,9 @@ class Indexer:
         sound_prompts = self._prompts("sound")
         sound_texts = _unique([p for ps in sound_prompts.values() for p in ps])
         windows = [media.audio_window(audio, cfg.sample_rate, t, cfg.audio_window) for t in grid]
+        audio_db = window_audio_db(env_db, cfg.envelope_frame, grid, cfg.audio_window)
+        if cfg.trim_silence:
+            windows = [media.trim_to_audible(w, cfg.sample_rate, cfg.silence_floor_db) for w in windows]
         clap_matrix = self.clap.score_windows(
             windows, sound_texts,
             progress=lambda done, total: report(0.1 + 0.3 * done / total, "clap"))
@@ -144,6 +163,7 @@ class Indexer:
         action_texts = _unique([p for ps in action_prompts.values() for p in ps])
         clips = [[frames[i] for i in media.frame_indices_for_window(
                     pts, t, cfg.video_window, cfg.video_frames)] for t in grid]
+        motion = [media.window_motion(clip) for clip in clips]
         cosine, logits = self.xclip.score_windows(
             clips, action_texts,
             progress=lambda done, total: report(0.4 + 0.6 * done / total, "xclip"))
@@ -162,6 +182,7 @@ class Indexer:
             timings={"decode_s": t_decoded - t_start, "clap_s": t_clap - t_decoded,
                      "xclip_s": t_end - t_clap, "total_s": t_end - t_start},
             device=self.device or "",
+            audio_db=audio_db, motion=motion,
         )
         self._save(index)
         report(1.0, "done")

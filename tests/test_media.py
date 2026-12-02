@@ -119,3 +119,30 @@ def test_audio_window_zero_padding():
     assert np.all(w[:SR // 2] == 1) and w[SR // 2:].sum() == 0
     w = media.audio_window(audio, SR, 5.0)            # completely outside
     assert w.sum() == 0
+
+
+# --- T07: silence trimming and motion -------------------------------------------
+
+def test_trim_to_audible_burst():
+    w = np.zeros(SR, dtype=np.float32)
+    w[int(0.3 * SR):int(0.5 * SR)] = 0.5
+    out = media.trim_to_audible(w, SR, -50.0)
+    assert len(out) / SR == pytest.approx(0.2, abs=0.01)
+    assert out[0] == 0.5 and np.all(out == 0.5)
+
+
+def test_trim_to_audible_all_silent_unchanged():
+    w = np.zeros(SR, dtype=np.float32)
+    assert media.trim_to_audible(w, SR, -50.0) is w
+
+
+def test_window_motion():
+    still = [np.full((32, 32, 3), 100, np.uint8)] * 8
+    assert media.window_motion(still) == 0.0
+    assert media.window_motion(still[:1]) == 0.0
+    moving = []
+    for i in range(8):
+        f = np.zeros((32, 32, 3), np.uint8)
+        f[10:18, 2 * i:2 * i + 8] = 255
+        moving.append(f)
+    assert media.window_motion(moving) > 0

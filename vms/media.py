@@ -153,3 +153,33 @@ def audio_window(audio: np.ndarray, sr: int, center: float, length: float = 1.0)
     if src1 > src0:
         out[src0 - start:src1 - start] = audio[src0:src1]
     return out
+
+
+def trim_to_audible(window: np.ndarray, sr: int, floor_db: float, frame: float = 0.01) -> np.ndarray:
+    """Crop a window to its audible part (PLAN §4.5).
+
+    CLAP scores digital silence oddly high, so a window that is mostly silence
+    would be judged by its silence. We keep samples from the first to the end of
+    the last 10-ms frame whose RMS is >= floor_db. No audible frame -> unchanged.
+    """
+    n = int(round(frame * sr))
+    count = int(np.ceil(len(window) / n)) if len(window) else 0
+    padded = np.zeros(count * n, dtype=np.float64)
+    padded[:len(window)] = window
+    db = 20 * np.log10(np.sqrt((padded.reshape(count, n) ** 2).mean(axis=1)) + 1e-10)
+    loud = np.flatnonzero(db >= floor_db)
+    if len(loud) == 0:
+        return window
+    return window[loud[0] * n:min(len(window), (loud[-1] + 1) * n)]
+
+
+def window_motion(frames: list[np.ndarray]) -> float:
+    """How much the picture changes inside a window (PLAN §4.5).
+
+    Grayscale = mean of R, G, B. For each pair of consecutive frames take the mean
+    absolute pixel difference (0-255), then average over the pairs. 0.0 for < 2 frames.
+    """
+    if len(frames) < 2:
+        return 0.0
+    gray = [np.asarray(f, dtype=np.float32).mean(axis=2) for f in frames]
+    return float(np.mean([np.abs(b - a).mean() for a, b in zip(gray, gray[1:])]))

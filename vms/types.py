@@ -68,6 +68,9 @@ class VideoIndex:
     timings: dict[str, float] = field(default_factory=dict)
     device: str = ""
     supplied_events: dict[str, list[Event]] | None = None
+    # Gates (PLAN §4.5), one value per grid point. Empty = old cache = no gating.
+    audio_db: list[float] = field(default_factory=list)   # loudest 10-ms frame in the 1-s audio window
+    motion: list[float] = field(default_factory=list)     # mean frame difference in the video window
 
     def to_dict(self) -> dict:
         """Plain JSON-safe dict (lists of floats, events as dicts)."""
@@ -88,6 +91,8 @@ class VideoIndex:
             "timings": {k: float(v) for k, v in self.timings.items()},
             "device": self.device,
             "supplied_events": supplied,
+            "audio_db": [float(v) for v in self.audio_db],
+            "motion": [float(v) for v in self.motion],
         }
 
     @staticmethod
@@ -109,4 +114,6 @@ class VideoIndex:
             timings={k: float(v) for k, v in d.get("timings", {}).items()},
             device=d.get("device", ""),
             supplied_events=supplied,
+            audio_db=[float(v) for v in d.get("audio_db", [])],   # missing in old caches
+            motion=[float(v) for v in d.get("motion", [])],
         )

@@ -56,3 +56,11 @@ def test_override_helpers_copy(cfg):
     assert new.baseline_threshold == 0.7 and cfg.baseline_threshold == 0.5
     new = with_class_overrides(cfg, "gunshot", threshold=0.9)
     assert new.classes["gunshot"].threshold == 0.9 and cfg.classes["gunshot"].threshold == 0.5
+
+
+def test_gate_settings(cfg, tmp_path):
+    assert (cfg.trim_silence, cfg.silence_floor_db, cfg.motion_gate) == (True, -50.0, 1.0)
+    path = tmp_path / "calibration.json"
+    path.write_text(json.dumps({"motion_gate": 2, "silence_floor_db": -45}))
+    c = load_config(CONFIG, str(path))
+    assert (c.motion_gate, c.silence_floor_db) == (2.0, -45.0)

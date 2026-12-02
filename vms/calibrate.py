@@ -23,6 +23,7 @@ from vms.events import grid_times
 from vms.matcher import overlap
 from vms.metrics import QueryOutcome, compute_query_metrics, tiou
 from vms.models import class_scores, softmax_class_scores
+from vms.refine import rms_envelope_db
 from vms.search import class_events, search
 from vms.types import VideoIndex
 
@@ -30,6 +31,7 @@ THRESHOLD_GRID = np.round(np.arange(0.05, 0.951, 0.05), 2)     # 19 values
 CALIBRATED = ["dog_bark", "gunshot", "door_closing"]
 PADDINGS = ["repeatpad", "pad"]
 MODES = ["cosine", "softmax"]
+MOTION_CANDIDATES = (0.0, 0.25, 0.5, 1.0, 2.0, 4.0)
 
 
 # ---------------------------------------------------------------------------
@@ -83,22 +85,46 @@ def _intervals(events: pd.DataFrame, clip_id: str, label: str) -> list[tuple[flo
     return [(float(r.start), float(r.end)) for r in rows.itertuples()]
 
 
-def _video_clips(path: str, cfg: AppConfig) -> tuple[np.ndarray, list[list[np.ndarray]]]:
-    """Grid + the 8-frame X-CLIP clip for every grid point of one video."""
+def _video_clips(path: str, cfg: AppConfig) -> tuple[np.ndarray, list[list[np.ndarray]], np.ndarray]:
+    """Grid, the 8-frame X-CLIP clip for every grid point, and each window's motion.
+
+    The motion values are computed exactly as the indexer does (same frames, same
+    rule), so they equal the `motion` stored in the val indexes of this video.
+    """
     duration = media.probe(path).duration
     frames, pts = media.decode_video_frames(path)
     grid = grid_times(duration, cfg.step)
     clips = [[frames[i] for i in media.frame_indices_for_window(pts, t, cfg.video_window, cfg.video_frames)]
              for t in grid]
-    return grid, clips
+    return grid, clips, np.array([media.window_motion(c) for c in clips])
 
 
-def _audio_windows(path: str, cfg: AppConfig) -> tuple[np.ndarray, list[np.ndarray]]:
-    """Grid + the 1-s CLAP audio window for every grid point of one video."""
+def _audio_windows(path: str, cfg: AppConfig) -> tuple[np.ndarray, list[np.ndarray], np.ndarray]:
+    """Grid, the CLAP input for every grid point (trimmed if trim_silence), and which windows are audible."""
     duration = media.probe(path).duration
     audio = media.decode_audio(path, cfg.sample_rate, duration)
     grid = grid_times(duration, cfg.step)
-    return grid, [media.audio_window(audio, cfg.sample_rate, t, cfg.audio_window) for t in grid]
+    windows = [media.audio_window(audio, cfg.sample_rate, t, cfg.audio_window) for t in grid]
+    audible = np.array([np.max(rms_envelope_db(w, cfg.sample_rate, cfg.envelope_frame)) >= cfg.silence_floor_db
+                        for w in windows])
+    if cfg.trim_silence:  # same CLAP input as the indexer
+        windows = [media.trim_to_audible(w, cfg.sample_rate, cfg.silence_floor_db) for w in windows]
+    return grid, windows, audible
+
+
+def _gated(scores: np.ndarray, keep: np.ndarray) -> np.ndarray:
+    """Gated-out windows get the lowest possible score (-inf) for AUC computations."""
+    return np.where(keep, scores, -np.inf)
+
+
+def _keep_mask(index: VideoIndex, label: str, cfg: AppConfig) -> np.ndarray:
+    """Windows that pass this class's gate (all True for an index without gate data)."""
+    n = len(index.grid)
+    if cfg.classes[label].kind == "sound" and len(index.audio_db) == n:
+        return np.asarray(index.audio_db) >= cfg.silence_floor_db
+    if cfg.classes[label].kind == "action" and len(index.motion) == n:
+        return np.asarray(index.motion) >= cfg.motion_gate
+    return np.ones(n, dtype=bool)
 
 
 def _nan_to_none(value):
@@ -133,7 +159,8 @@ def diag_door_prompts(xclip, clip_path: str, prompt_sets: dict[str, list[str]], 
     "contrast" row (an 'opening' prompt) to see whether X-CLIP confuses opening
     with closing. The score curves are kept in df.attrs for the notebook plot.
     """
-    grid, clips = _video_clips(clip_path, cfg)
+    grid, clips, motion = _video_clips(clip_path, cfg)
+    keep = motion >= cfg.motion_gate
     texts = _unique([p for ps in prompt_sets.values() for p in ps] + list(contrast))
     cosine, _ = xclip.score_windows(clips, texts)
     sets = dict(prompt_sets)
@@ -152,7 +179,7 @@ def diag_door_prompts(xclip, clip_path: str, prompt_sets: dict[str, list[str]], 
                      "mean_closing": mean(s, closing_m),
                      "mean_opening": mean(s, opening_m) if opening else float("nan"),
                      "mean_stationary": mean(s, still_m),
-                     "auc_closing_vs_rest": auc(s[closing_m], s[~closing_m])})
+                     "auc_closing_vs_rest": auc(_gated(s, keep)[closing_m], _gated(s, keep)[~closing_m])})
     df = pd.DataFrame(rows)
     df.attrs = {"grid": grid.tolist(), "series": {k: v.tolist() for k, v in scores.items()},
                 "closing": list(closing), "opening": list(opening)}
@@ -169,7 +196,7 @@ def diag_clap_padding(make_clap: Callable, clip_paths: dict[str, str], events: p
     for padding in PADDINGS:
         clap = make_clap(padding)
         pooled: dict[str, tuple[list, list]] = {}
-        for cid, (grid, windows) in audio.items():
+        for cid, (grid, windows, audible) in audio.items():
             scores = class_scores(clap.score_windows(windows, texts), texts, sound_prompts)
             for label in sound_prompts:
                 gt = _intervals(events, cid, label)
@@ -177,8 +204,9 @@ def diag_clap_padding(make_clap: Callable, clip_paths: dict[str, str], events: p
                     continue  # this clip has no sound of this class
                 m = bin_mask(grid, gt, cfg.step)
                 pos, neg = pooled.setdefault(label, ([], []))
-                pos.append(scores[label][m])
-                neg.append(scores[label][~m])
+                gated = _gated(scores[label], audible)
+                pos.append(gated[m])
+                neg.append(gated[~m])
         for label, (pos, neg) in pooled.items():
             rows.append({"padding": padding, "class": label, "n_clips": len(pos),
                          "auc": auc(np.concatenate(pos), np.concatenate(neg))})
@@ -187,7 +215,8 @@ def diag_clap_padding(make_clap: Callable, clip_paths: dict[str, str], events: p
 
 def diag_action_mode(xclip, clip_path: str, closing: list[tuple], cfg) -> pd.DataFrame:
     """door_closing AUC with plain cosine scores vs softmax over all action prompts."""
-    grid, clips = _video_clips(clip_path, cfg)
+    grid, clips, motion = _video_clips(clip_path, cfg)
+    keep = motion >= cfg.motion_gate
     action_prompts = {l: cfg.classes[l].prompts for l in cfg.action_labels()}
     texts = _unique([p for ps in action_prompts.values() for p in ps])
     cosine, logits = xclip.score_windows(clips, texts)
@@ -198,7 +227,55 @@ def diag_action_mode(xclip, clip_path: str, closing: list[tuple], cfg) -> pd.Dat
             s = class_scores(cosine, texts, action_prompts)["door_closing"]
         else:
             s = softmax_class_scores(logits, texts, action_prompts)["door_closing"]
-        rows.append({"mode": mode, "auc": auc(s[m], s[~m])})
+        g = _gated(s, keep)
+        rows.append({"mode": mode, "auc": auc(g[m], g[~m])})
+    return pd.DataFrame(rows)
+
+
+def diag_motion_gate(indexes: dict[str, VideoIndex], events: pd.DataFrame, cfg,
+                     candidates=MOTION_CANDIDATES) -> pd.DataFrame:
+    """door_closing AUC for each motion-gate candidate (one val clip: all share the video).
+
+    Also shows which share of closing / other / opening bins each gate keeps, so
+    we can see whether the frozen frames are removed and how much opening survives.
+    """
+    clip_id = next(cid for cid in indexes if not events[(events["clip_id"] == cid)
+                                                       & (events["label"] == "door_closing")].empty)
+    index = indexes[clip_id]
+    grid, motion = np.asarray(index.grid), np.asarray(index.motion)
+    raw = np.asarray(index.raw_scores["door_closing"], dtype=np.float64)
+    closing = bin_mask(grid, _intervals(events, clip_id, "door_closing"), index.step)
+    opening = bin_mask(grid, _intervals(events, clip_id, "door_opening"), index.step)
+    share = lambda keep, m: float(keep[m].mean()) if m.any() else float("nan")
+    rows = []
+    for gate in candidates:
+        keep = motion >= gate if len(motion) == len(grid) else np.ones(len(grid), dtype=bool)
+        g = _gated(raw, keep)
+        rows.append({"motion_gate": float(gate), "auc": auc(g[closing], g[~closing]),
+                     "closing_kept": share(keep, closing), "other_kept": share(keep, ~closing),
+                     "opening_kept": share(keep, opening)})
+    return pd.DataFrame(rows)
+
+
+def choose_motion_gate(gate_df: pd.DataFrame) -> float:
+    """Highest AUC; ties -> the smaller gate."""
+    best = max(_rank(a) for a in gate_df["auc"])
+    tied = gate_df[[_rank(a) == best for a in gate_df["auc"]]]
+    return float(tied["motion_gate"].min())
+
+
+def gate_stats(indexes: dict[str, VideoIndex], cfg) -> pd.DataFrame:
+    """min / median / max raw score inside gated-in windows, per calibrated class and clip group."""
+    rows = []
+    for label in CALIBRATED:
+        for group in ("gun", "bark"):
+            values = [np.asarray(ix.raw_scores[label])[_keep_mask(ix, label, cfg)]
+                      for cid, ix in indexes.items() if f"_{group}_" in cid]
+            values = np.concatenate(values) if values else np.array([])
+            rows.append({"class": label, "clips": group, "n_windows": len(values),
+                         "min": float(values.min()) if len(values) else float("nan"),
+                         "median": float(np.median(values)) if len(values) else float("nan"),
+                         "max": float(values.max()) if len(values) else float("nan")})
     return pd.DataFrame(rows)
 
 
@@ -224,9 +301,16 @@ def choose_settings(door_df, clap_df, mode_df) -> dict:
 # Thresholds
 # ---------------------------------------------------------------------------
 
-def norm_stats(indexes: dict[str, VideoIndex], label: str) -> tuple[float, float]:
-    """(1st, 99th) percentile of the raw scores of one class over the given (val) clips."""
-    values = np.concatenate([np.asarray(ix.raw_scores[label], dtype=np.float64) for ix in indexes.values()])
+def norm_stats(indexes: dict[str, VideoIndex], label: str, cfg) -> tuple[float, float]:
+    """(1st, 99th) percentile of one class's raw scores over the given (val) clips.
+
+    Only windows that pass the class's gate count (PLAN §4.5); with fewer than
+    10 such values we fall back to all values.
+    """
+    all_values = np.concatenate([np.asarray(ix.raw_scores[label], dtype=np.float64) for ix in indexes.values()])
+    kept = np.concatenate([np.asarray(ix.raw_scores[label], dtype=np.float64)[_keep_mask(ix, label, cfg)]
+                           for ix in indexes.values()])
+    values = kept if len(kept) >= 10 else all_values
     lo, hi = float(np.percentile(values, 1)), float(np.percentile(values, 99))
     if hi <= lo:  # flat scores: widen a little so normalize() stays valid
         lo, hi = lo - 1e-3, hi + 1e-3
@@ -354,6 +438,7 @@ def write_calibration(path: str, cfg: AppConfig, settings: dict, val_summary: di
         "action_score_mode": settings.get("action_score_mode", cfg.action_score_mode),
         "refine_sound_boundaries": bool(cfg.refine_sound_boundaries),
         "baseline_threshold": float(cfg.baseline_threshold),
+        "motion_gate": float(settings.get("motion_gate", cfg.motion_gate)),
         "classes": classes,
         "val_summary": _nan_to_none(val_summary),
     }
@@ -388,6 +473,13 @@ def calibrate(root: str, indexer_factory, out_path: str = "configs/calibration.j
     # 1. Diagnostics (all val clips share the same door video, so one clip is enough for X-CLIP).
     base = indexer_factory(cfg0)
     base.load_models()
+    # 1a. Motion gate first, from val indexes made with the default settings.
+    default_indexes = index_split(base, val_clips, "val", root)
+    gate_df = diag_motion_gate(default_indexes, val_events, cfg0)
+    print(gate_df.to_string(index=False))
+    motion_gate = choose_motion_gate(gate_df)
+    print("chosen motion gate:", motion_gate)
+    cfg0 = with_overrides(cfg0, motion_gate=motion_gate)
     door_clip = val_clips.iloc[0]["clip_id"]
     closing = _intervals(val_events, door_clip, "door_closing")
     opening = _intervals(val_events, door_clip, "door_opening")
@@ -399,6 +491,7 @@ def calibrate(root: str, indexer_factory, out_path: str = "configs/calibration.j
     mode_df = diag_action_mode(base.xclip, paths[door_clip], closing, cfg0)
     print(mode_df.to_string(index=False))
     settings = choose_settings(door_df, clap_df, mode_df)
+    settings["motion_gate"] = motion_gate
     print("chosen settings:", settings)
 
     # 2. Re-index val with the chosen settings (new config hash -> new cache entries).
@@ -415,8 +508,10 @@ def calibrate(root: str, indexer_factory, out_path: str = "configs/calibration.j
     # 3. Normalization from val raw scores, then thresholds.
     cfg2 = cfg1
     for label in CALIBRATED:
-        lo, hi = norm_stats(indexes, label)
+        lo, hi = norm_stats(indexes, label, cfg2)
         cfg2 = with_class_overrides(cfg2, label, norm_lo=lo, norm_hi=hi)
+    stats = gate_stats(indexes, cfg2)
+    print(stats.to_string(index=False))
     cfg3, top10 = search_thresholds(indexes, val_queries, val_events, cfg2)
     overlap_m = compute_query_metrics(run_queries(indexes, val_queries, val_events, cfg3, "overlap"))
     theta_base, base_table = choose_baseline_threshold(indexes, val_queries, val_events, cfg3,
@@ -429,10 +524,12 @@ def calibrate(root: str, indexer_factory, out_path: str = "configs/calibration.j
     val_metrics = pd.DataFrame([overlap_m, baseline_m], index=["overlap", "baseline"])
     val_summary = {"overlap": overlap_m, "baseline": baseline_m, "thresholds": thresholds,
                    "refine_sound_boundaries": cfg4.refine_sound_boundaries,
-                   "diagnostics": {"door_prompts": door_df.to_dict("records"),
+                   "diagnostics": {"motion_gate": gate_df.to_dict("records"),
+                                   "gate_stats": stats.to_dict("records"),
+                                   "door_prompts": door_df.to_dict("records"),
                                    "clap_padding": clap_df.to_dict("records"),
                                    "action_mode": mode_df.to_dict("records")}}
     calibration = write_calibration(out_path, cfg4, settings, val_summary)
-    return {"door_prompts": door_df, "clap_padding": clap_df, "action_mode": mode_df,
+    return {"motion_gate": gate_df, "gate_stats": stats, "door_prompts": door_df, "clap_padding": clap_df, "action_mode": mode_df,
             "settings": settings, "threshold_top10": top10, "baseline_table": base_table,
             "val_metrics": val_metrics, "calibration": calibration, "path": out_path}

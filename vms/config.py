@@ -11,8 +11,9 @@ from dataclasses import dataclass
 import yaml
 
 # Top-level settings that calibration.json is allowed to change.
-CALIBRATION_TOP_KEYS = ("clap_padding", "action_score_mode",
-                        "refine_sound_boundaries", "baseline_threshold")
+CALIBRATION_TOP_KEYS = ("clap_padding", "action_score_mode", "refine_sound_boundaries",
+                        "baseline_threshold", "motion_gate", "silence_floor_db")
+FLOAT_TOP_KEYS = ("baseline_threshold", "motion_gate", "silence_floor_db")
 
 
 @dataclass
@@ -38,6 +39,9 @@ class AppConfig:
     video_frames: int
     sample_rate: int
     clap_padding: str
+    trim_silence: bool          # feed CLAP only the audible part of each window (PLAN §4.5)
+    silence_floor_db: float     # 10-ms frames quieter than this count as silence
+    motion_gate: float          # windows with less motion than this cannot contain an action
     clap_model: str
     xclip_model: str
     clap_batch_size: int
@@ -84,6 +88,9 @@ def load_config(config_path: str = "configs/config.yaml",
         video_frames=int(y["grid"]["video_frames"]),
         sample_rate=int(y["audio"]["sample_rate"]),
         clap_padding=y["audio"]["clap_padding"],
+        trim_silence=bool(y["audio"]["trim_silence"]),
+        silence_floor_db=float(y["audio"]["silence_floor_db"]),
+        motion_gate=float(y["video"]["motion_gate"]),
         clap_model=y["models"]["clap"],
         xclip_model=y["models"]["xclip"],
         clap_batch_size=int(y["models"]["clap_batch_size"]),
@@ -111,8 +118,9 @@ def load_config(config_path: str = "configs/config.yaml",
 def _apply_calibration(cfg: AppConfig, cal: dict) -> AppConfig:
     """Return a copy of cfg with the calibration values applied (PLAN §4.2)."""
     top = {k: cal[k] for k in CALIBRATION_TOP_KEYS if k in cal}
-    if "baseline_threshold" in top:
-        top["baseline_threshold"] = float(top["baseline_threshold"])
+    for key in FLOAT_TOP_KEYS:
+        if key in top:
+            top[key] = float(top[key])
     cfg = with_overrides(cfg, **top)
     for label, c in cal.get("classes", {}).items():
         if label not in cfg.classes:

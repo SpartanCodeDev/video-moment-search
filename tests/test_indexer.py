@@ -147,3 +147,54 @@ def test_video_id_for(tmp_path):
     p.write_bytes(b"hello")
     assert video_id_for(str(p)) == "2cf24dba5fb0a30e"
     assert indexer_mod.video_id_for(str(p)) == video_id_for(str(p))
+
+
+# --- T07: gates in the indexer ----------------------------------------------------
+
+class SpyClap(FakeClap):
+    def __init__(self):
+        super().__init__()
+        self.lengths = []
+
+    def score_windows(self, windows, texts, progress=None):
+        self.lengths = [len(w) for w in windows]
+        return super().score_windows(windows, texts, progress)
+
+
+def test_clap_gets_trimmed_windows_and_gates_are_stored(cfg, fake_media, tmp_path):
+    ix = Indexer(cfg, cache_dir=str(tmp_path / "c"), device="cpu", clap=SpyClap(), xclip=FakeXClip())
+    idx = ix.index_video(fake_media)
+    grid = idx.grid
+    lengths = dict(zip(grid, ix.clap.lengths))
+    assert lengths[2.0] < 48000                    # window 1.5-2.5 s holds the 2.0-2.3 s sound -> trimmed
+    assert lengths[2.0] == pytest.approx(0.3 * 48000, abs=480)
+    assert lengths[4.0] == 48000                   # fully silent -> unchanged
+    assert len(idx.audio_db) == len(grid) and len(idx.motion) == len(grid)
+    assert idx.audio_db[grid.index(2.0)] > -50 and idx.audio_db[grid.index(4.0)] < -50
+    assert all(m == 0.0 for m in idx.motion)       # fake frames never change
+
+
+def test_trim_off_feeds_full_windows(cfg, fake_media, tmp_path):
+    ix = Indexer(with_overrides(cfg, trim_silence=False), cache_dir=str(tmp_path / "c"), device="cpu",
+                 clap=SpyClap(), xclip=FakeXClip())
+    ix.index_video(fake_media)
+    assert set(ix.clap.lengths) == {48000}
+
+
+def test_config_hash_trim_vs_motion_gate(cfg, tmp_path):
+    base = Indexer(cfg, cache_dir=str(tmp_path)).config_hash()
+    assert Indexer(with_overrides(cfg, trim_silence=False), cache_dir=str(tmp_path)).config_hash() != base
+    assert Indexer(with_overrides(cfg, silence_floor_db=-40.0), cache_dir=str(tmp_path)).config_hash() != base
+    assert Indexer(with_overrides(cfg, motion_gate=3.0), cache_dir=str(tmp_path)).config_hash() == base
+
+
+def test_old_cache_without_gates_loads(cfg, fake_media, tmp_path):
+    import json
+    ix = _indexer(cfg, tmp_path)
+    idx = ix.index_video(fake_media)
+    path = ix.cache_path(idx.video_id)
+    data = json.load(open(path))
+    del data["audio_db"], data["motion"]
+    json.dump(data, open(path, "w"))
+    old = ix.load_cached(idx.video_id)
+    assert old.audio_db == [] and old.motion == []
