@@ -1,0 +1,8 @@
+{
+  "fps": 30,
+  "closing_start_frame": 123,
+  "closing_end_frame": 200,
+  "opening_start_frame": 46,
+  "opening_end_frame": 110,
+  "note": "checked by user in notebook 01"
+}
