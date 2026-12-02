@@ -1,0 +1,155 @@
+"""Check and decode an uploaded MP4 so audio and video share one clock (PLAN §3, §11).
+
+The playback clock starts at the container start: t = pts - format.start_time.
+Audio that starts late (e.g. 0.5 s after the video) keeps its delay, so a sound
+at 24.1 s in the player is at 24.1 s in our arrays too.
+"""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+
+import numpy as np
+
+from vms import ffmpeg_utils as ff
+from vms.config import AppConfig
+
+
+class MediaError(Exception):
+    """A problem with the uploaded file. The message is safe to show to the user."""
+
+
+@dataclass
+class ProbeInfo:
+    path: str
+    size_bytes: int
+    duration: float
+    format_name: str
+    video_codec: str | None
+    audio_codec: str | None
+    width: int | None
+    height: int | None
+    fps: float | None
+    format_start: float
+    video_start: float | None
+    audio_start: float | None
+
+
+def _float_or_none(value) -> float | None:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _rate(text: str | None) -> float | None:
+    """'30000/1001' -> 29.97; '0/0' or missing -> None."""
+    if not text or "/" not in text:
+        return _float_or_none(text)
+    num, den = text.split("/")
+    return float(num) / float(den) if float(den) else None
+
+
+def probe(path: str) -> ProbeInfo:
+    """Describe a media file using ffprobe (first video and first audio stream)."""
+    try:
+        data = ff.ffprobe_json(path)
+    except RuntimeError as exc:
+        raise MediaError("Please upload an MP4 file.") from exc
+    fmt = data.get("format", {})
+    video = next((s for s in data.get("streams", []) if s.get("codec_type") == "video"), None)
+    audio = next((s for s in data.get("streams", []) if s.get("codec_type") == "audio"), None)
+    return ProbeInfo(
+        path=path,
+        size_bytes=os.path.getsize(path),
+        duration=_float_or_none(fmt.get("duration")) or 0.0,
+        format_name=fmt.get("format_name", ""),
+        video_codec=video.get("codec_name") if video else None,
+        audio_codec=audio.get("codec_name") if audio else None,
+        width=video.get("width") if video else None,
+        height=video.get("height") if video else None,
+        fps=_rate(video.get("avg_frame_rate")) if video else None,
+        format_start=_float_or_none(fmt.get("start_time")) or 0.0,
+        video_start=_float_or_none(video.get("start_time")) if video else None,
+        audio_start=_float_or_none(audio.get("start_time")) if audio else None,
+    )
+
+
+def validate(info: ProbeInfo, cfg: AppConfig) -> None:
+    """Raise MediaError with a user-facing message if the file is not accepted."""
+    if not info.path.lower().endswith(".mp4") or "mp4" not in info.format_name:
+        raise MediaError("Please upload an MP4 file.")
+    if info.video_codec != "h264" or info.audio_codec != "aac":
+        raise MediaError("Only MP4 files with H.264 video and AAC audio are supported.")
+    if info.duration > cfg.max_duration_s + 1e-3:
+        raise MediaError("Video is longer than 60 seconds.")
+    if info.size_bytes > cfg.max_bytes:
+        raise MediaError("File is larger than 100 MiB.")
+
+
+def decode_audio(path: str, sr: int = 48000, duration: float | None = None) -> np.ndarray:
+    """Mono float32 audio on the playback clock, padded/trimmed to the video duration."""
+    audio = ff.decode_audio_mono(path, sr)
+    if duration is None:
+        return audio
+    n = int(round(duration * sr))
+    if len(audio) >= n:
+        return audio[:n]
+    return np.concatenate([audio, np.zeros(n - len(audio), dtype=np.float32)])
+
+
+def _target_size(width: int, height: int, short_side: int) -> tuple[int, int]:
+    """Scale so the shorter side is `short_side`, keep the aspect ratio, round to even numbers."""
+    scale = short_side / min(width, height)
+    w = max(2, int(round(width * scale / 2)) * 2)
+    h = max(2, int(round(height * scale / 2)) * 2)
+    return w, h
+
+
+def decode_video_frames(path: str, short_side: int = 224) -> tuple[list[np.ndarray], np.ndarray]:
+    """Decode every video frame (RGB uint8, shorter side = short_side) with its time in seconds.
+
+    Times are on the playback clock: frame time minus the container start time.
+    """
+    import av  # imported here so the rest of the module works without PyAV
+
+    frames, times = [], []
+    with av.open(path) as container:
+        start = container.start_time / 1e6 if container.start_time is not None else 0.0
+        stream = container.streams.video[0]
+        for frame in container.decode(stream):
+            t = frame.time
+            if t is None:
+                t = float(frame.pts * stream.time_base)
+            w, h = _target_size(frame.width, frame.height, short_side)
+            frames.append(frame.to_ndarray(format="rgb24", width=w, height=h))
+            times.append(t - start)
+    order = np.argsort(times, kind="stable")  # decode order may differ from time order
+    return [frames[i] for i in order], np.asarray(times, dtype=np.float64)[order]
+
+
+def frame_indices_for_window(pts: np.ndarray, center: float, window: float = 2.0,
+                             n: int = 8) -> list[int]:
+    """Indices of the n frames used for the video window centred on `center` (PLAN §3).
+
+    Sample times are tau_i = center - window/2 + (i + 0.5) * window/n. For each
+    we take the last frame whose time <= tau_i (the frame on screen at that
+    moment); before the first frame we use frame 0. A tiny tolerance absorbs
+    float rounding when tau_i equals a frame time exactly.
+    """
+    pts = np.asarray(pts, dtype=np.float64)
+    taus = center - window / 2 + (np.arange(n) + 0.5) * (window / n)
+    idx = np.searchsorted(pts, taus + 1e-9, side="right") - 1
+    return np.clip(idx, 0, len(pts) - 1).astype(int).tolist()
+
+
+def audio_window(audio: np.ndarray, sr: int, center: float, length: float = 1.0) -> np.ndarray:
+    """The `length`-second piece of audio centred on `center`, zero-padded outside the audio."""
+    n = int(round(length * sr))
+    start = int(round((center - length / 2) * sr))
+    out = np.zeros(n, dtype=np.float32)
+    src0, src1 = max(0, start), min(len(audio), start + n)
+    if src1 > src0:
+        out[src0 - start:src1 - start] = audio[src0:src1]
+    return out
