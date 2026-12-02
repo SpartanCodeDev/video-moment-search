@@ -1,6 +1,6 @@
 # T06 — Evaluation on the test split + results (notebook 04)
 
-**Depends on:** T05 (and a committed `configs/calibration.json`) · **Commit prefix:** `T06:` · **Read first:** PLAN.md §1 (deviations), §9, §10, §15
+**Depends on:** T05, T07 (and a committed `configs/calibration.json`) · **Commit prefix:** `T06:` · **Read first:** PLAN.md §1 (deviations), §9, §10, §15
 
 ## Goal
 Run both methods with the **frozen** settings on the test clips, compute every metric in PLAN §10, make the figures, and write `results/`
@@ -24,7 +24,8 @@ def evaluate(root: str, indexer, cfg: AppConfig, split: str = "test") -> dict[st
     # 6. "headline": for gun_B and bark_B: the doc_overlap and doc_wrongtime clips → what each method returned
     #    (result intervals or "No match found."), the GT, and whether that is correct
 def plot_headline(root, indexes, cfg, out_path: str) -> None
-    # 2×1 figure for test_gun_B_doc_overlap and test_gun_B_doc_wrongtime: normalized gunshot and door_closing scores over time,
+    # 2×1 figure for test_gun_B_doc_overlap and test_gun_B_doc_wrongtime: GATED normalized gunshot and door_closing scores over time
+    # (use vms.search.gated_norm_scores from T07),
     # their thresholds as dashed lines, detected events as bars, GT sound and GT closings shaded, returned result marked.
 def plot_fmr_by_type(metrics: pd.DataFrame, out_path: str) -> None    # grouped bars: FMR wrong_time / absent_sound / absent_action per method
 def write_summary_md(frames: dict, cfg: AppConfig, out_path: str) -> None

@@ -41,6 +41,7 @@ in Colab notebooks.
 3. Added step: sound boundaries can be refined with the audio energy envelope (§4.4). Results are reported **with and without** it.
 4. One visual source with many timing edits instead of 6 independent sources → tests timing sensitivity, **not** generalization.
 5. The demo page can load prepared sample clips with one click (convenience only).
+6. Silence trimming/gating and a motion gate were added after looking at the models' raw scores on validation clips (§4.5).
 
 ---
 
@@ -114,6 +115,19 @@ Uses the clip's audio RMS envelope in dB (10 ms frames, stored in the index):
 search region `[start − 0.5, end + 0.5]` (clipped); `peak = max env` there; if `peak < −60 dB` keep the event unchanged;
 else threshold `max(peak − 20 dB, −60 dB)`; new `start` = start time of the first frame ≥ threshold, new `end` = end time of the last such frame.
 Event id and score stay the same. Baseline results get the same refinement on their sound interval (§7).
+
+### 4.5 Gates (added after notebook 02 — see T07)
+Notebook 02 showed two problems on our clean edits:
+(1) CLAP gives **digital silence** a *higher* "gunshot" score (0.199) than the gunshot itself (≈ 0.11), and any 1-s window that is mostly
+silence is dominated by it; (2) X-CLIP gives **frozen (static) frames** the highest "door closing" score (0.19 vs ≈ 0.17 during the real closing).
+Fixes, applied identically to both methods:
+- **Silence trimming (index time):** before CLAP, each 1-s window is cropped to its audible part — from the first to the last 10-ms frame
+  with RMS ≥ `audio.silence_floor_db` (−50 dBFS). A window with no audible frame is fed unchanged (it is gated anyway).
+- **Silence gate (search time):** a sound class's normalized score is set to 0 where the window has no audible frame (`audio_db < silence_floor_db`).
+- **Motion gate (search time):** an action class's normalized score is set to 0 where the window's `motion < video.motion_gate`.
+  `motion` = mean absolute difference of grayscale pixel values (0–255) between consecutive sampled frames of the window (7 pairs), averaged.
+  `motion_gate` is chosen in calibration (val only).
+- Normalization stats (§4.2) are computed only over windows that pass the gate.
 
 ---
 
@@ -302,10 +316,11 @@ Notebooks 02–05 run `scripts/prepare_data.py all` first if `data/clips/` is mi
 |---|---|---|---|---|
 | T01 | Repo skeleton + data prep + notebook 01 | — | Wed 17:30 | ✅ approved, fixes done, notebook 01 run |
 | T02 | Core logic: types, config, events, refine, parser, matcher, baseline, metrics, search | T01 | Wed 18:15 | ✅ approved |
-| T03 | Media decode + CLAP/X-CLIP scorers + indexer + notebook 02 | T02 | Wed 19:45 | ✅ approved, notebook 02 pending |
-| T04 | FastAPI server + web page + job runner + notebook 05 | T02, T03 | Wed 21:00 (after T05) | todo |
-| T05 | Calibration (val) + notebook 03 | T01–T03 | Wed 19:30 (moved before T04) | next |
-| T06 | Evaluation (test) + results + notebook 04 | T05 | Wed 22:30 | todo |
+| T03 | Media decode + CLAP/X-CLIP scorers + indexer + notebook 02 | T02 | Wed 19:45 | ✅ approved, notebook 02 run |
+| T04 | FastAPI server + web page + job runner + notebook 05 | T02, T03 | Wed 22:30 | in progress |
+| T05 | Calibration (val) + notebook 03 | T01–T03 | Wed 19:30 (moved before T04) | ✅ done; re-run notebook 03 after T07 |
+| T07 | Signal fixes: silence trimming/gate, motion gate (PLAN §4.5) | T05 | Wed 23:15 | next |
+| T06 | Evaluation (test) + results + notebook 04 | T05, T07 | Thu 00:30 | todo |
 | — | Fixes, buffer, demo rehearsal | all | Thu 10:00 | — |
 
 **User manual steps:** M1 create repo (now) · M2 run notebook 01, confirm door frames, send numbers to planner (after T01) ·

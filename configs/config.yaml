@@ -11,6 +11,11 @@ grid:
 audio:
   sample_rate: 48000
   clap_padding: repeatpad        # repeatpad | pad   (chosen in calibration)
+  trim_silence: true             # feed CLAP only the audible part of each 1-s window (PLAN §4.5)
+  silence_floor_db: -50.0        # 10-ms frames quieter than this (dBFS) count as silence
+
+video:
+  motion_gate: 1.0               # windows with less motion than this cannot contain an action (chosen in calibration)
 
 models:
   clap: laion/larger_clap_general
