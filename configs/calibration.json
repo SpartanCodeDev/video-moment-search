@@ -1,0 +1,37 @@
+{
+  "frozen_at": "2026-12-02T18:13:29",
+  "split_used": "val",
+  "clap_padding": "pad",
+  "action_score_mode": "softmax",
+  "refine_sound_boundaries": true,
+  "baseline_threshold": 0.7,
+  "motion_gate": 2.0,
+  "classes": {
+    "dog_bark": {
+      "norm": {"lo": -0.06863271802663803, "hi": 0.21656882762908936},
+      "threshold": 0.85,
+      "prompts": ["the sound of a dog barking", "a dog barks"]
+    },
+    "gunshot": {
+      "norm": {"lo": 0.10327361911535263, "hi": 0.23328866064548492},
+      "threshold": 0.7,
+      "prompts": ["the sound of a gunshot", "a gun being fired"]
+    },
+    "door_closing": {
+      "norm": {"lo": 0.019654305651783943, "hi": 0.05526275560259819},
+      "threshold": 0.7,
+      "prompts": ["a door closing"]
+    }
+  },
+  "val_summary": {
+    "note": "Copied by the planner from notebook 03 output (val split, refine on, refine_db_below_peak 30).",
+    "thresholds": {"dog_bark": 0.85, "gunshot": 0.7, "door_closing": 0.7, "baseline": 0.7},
+    "motion_gate_auc": {"0.0": 0.544, "0.25": 0.702, "0.5": 0.731, "1.0": 0.756, "2.0": 0.820, "4.0": 0.756},
+    "val_metrics": {
+      "overlap":  {"positive_retrieval": 1.0, "false_match_rate": 0.2917, "fmr_wrong_time": 0.0, "fmr_absent_sound": 0.1, "fmr_absent_action": 0.6,
+                   "instance_precision": 0.4, "instance_recall": 0.75, "instance_f1": 0.5217, "credited_empty_wrong_time": 0.0},
+      "baseline": {"positive_retrieval": 1.0, "false_match_rate": 0.25, "fmr_wrong_time": 0.0, "fmr_absent_sound": 0.0, "fmr_absent_action": 0.6,
+                   "instance_precision": 0.5, "instance_recall": 1.0, "instance_f1": 0.6667, "credited_empty_wrong_time": 0.0}
+    }
+  }
+}

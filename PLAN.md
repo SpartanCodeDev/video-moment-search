@@ -317,10 +317,10 @@ Notebooks 02–05 run `scripts/prepare_data.py all` first if `data/clips/` is mi
 | T01 | Repo skeleton + data prep + notebook 01 | — | Wed 17:30 | ✅ approved, fixes done, notebook 01 run |
 | T02 | Core logic: types, config, events, refine, parser, matcher, baseline, metrics, search | T01 | Wed 18:15 | ✅ approved |
 | T03 | Media decode + CLAP/X-CLIP scorers + indexer + notebook 02 | T02 | Wed 19:45 | ✅ approved, notebook 02 run |
-| T04 | FastAPI server + web page + job runner + notebook 05 | T02, T03 | Thu 01:30 (after T06) | todo |
+| T04 | FastAPI server + web page + job runner + notebook 05 | T02, T03 | Thu 00:30 | pushed, in review |
 | T05 | Calibration (val) + notebook 03 | T01–T03 | Wed 19:30 (moved before T04) | ✅ done; re-run notebook 03 after T07 |
 | T07 | Signal fixes: silence trimming/gate, motion gate (PLAN §4.5) | T05 | Wed 22:35 | ✅ approved |
-| T06 | Evaluation (test) + results + notebook 04 | T05, T07 | Wed 23:30 | next |
+| T06 | Evaluation (test) + results + notebook 04 | T05, T07 | Wed 23:30 | pushed, in review |
 | — | Fixes, buffer, demo rehearsal | all | Thu 10:00 | — |
 
 **User manual steps:** M1 create repo (now) · M2 run notebook 01, confirm door frames, send numbers to planner (after T01) ·
