@@ -30,7 +30,9 @@ def main(argv: list[str] | None = None) -> int:
         raise SystemExit("configs/calibration.json is missing. Run notebook 03 (or "
                          "`python scripts/calibrate.py --root .`) and have the planner commit the file first.")
     cfg = load_config(os.path.join(args.root, "configs", "config.yaml"), calibration)
-    frames = evaluate(args.root, Indexer(cfg, cache_dir=args.cache_dir), cfg)
+    indexer = Indexer(cfg, cache_dir=args.cache_dir)
+    indexer.load_models()  # load before timing starts, so clip timings do not include the model download
+    frames = evaluate(args.root, indexer, cfg)
     out = args.out if os.path.isabs(args.out) else os.path.join(args.root, args.out)
     write_results(frames, out)
     print(frames["headline"].to_string(index=False))
