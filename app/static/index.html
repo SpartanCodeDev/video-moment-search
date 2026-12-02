@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Video Moment Search</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main>
+    <h1>Video Moment Search</h1>
+    <p class="help">Upload a short MP4 (max 60 s, 100 MiB), wait for the analysis, then ask for a sound during an action.</p>
+    <p id="vocab" class="hint"></p>
+
+    <section class="pickers">
+      <label class="file">Choose an MP4
+        <input id="file" type="file" accept=".mp4,video/mp4">
+      </label>
+      <span id="sample-box" hidden>
+        or
+        <select id="sample-select" aria-label="Sample clip"></select>
+        <button id="sample-button" type="button">Try a sample</button>
+      </span>
+    </section>
+
+    <video id="video" controls playsinline></video>
+
+    <section class="status">
+      <span id="status">Choose a clip to start.</span>
+      <progress id="progress" max="1" value="0" hidden></progress>
+    </section>
+
+    <section class="search">
+      <input id="query" type="text" aria-label="Query" disabled>
+      <select id="method" aria-label="Method" disabled>
+        <option value="overlap">Overlap (main)</option>
+        <option value="baseline">Baseline</option>
+      </select>
+      <button id="search-button" type="button" disabled>Search</button>
+    </section>
+
+    <section id="results" aria-live="polite"></section>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>
