@@ -1,0 +1,97 @@
+# Video Moment Search configuration — PLANNER-OWNED. Do not edit in writer tasks.
+# Times are seconds. Thresholds apply to NORMALIZED scores in [0, 1] (PLAN.md §4.2).
+# configs/calibration.json (written by notebook 03) overrides norm/threshold/prompts/modes for calibrated classes.
+
+grid:
+  step: 0.25            # grid spacing (s)
+  audio_window: 1.0     # CLAP window length (s), centred on each grid point
+  video_window: 2.0     # X-CLIP window length (s), centred on each grid point
+  video_frames: 8       # frames per X-CLIP window
+
+audio:
+  sample_rate: 48000
+  clap_padding: repeatpad        # repeatpad | pad   (chosen in calibration)
+
+models:
+  clap: laion/larger_clap_general
+  xclip: microsoft/xclip-base-patch32
+  clap_batch_size: 32
+  xclip_batch_size: 16
+
+scoring:
+  action_score_mode: cosine      # cosine | softmax (chosen in calibration)
+
+search:
+  refine_sound_boundaries: true
+  refine_db_below_peak: 20.0
+  refine_search_pad: 0.5
+  refine_floor_db: -60.0
+  envelope_frame: 0.01           # RMS envelope frame (s) stored in the index
+  baseline_threshold: 0.5
+
+limits:
+  max_duration_s: 60.0
+  max_bytes: 104857600           # 100 MiB
+  connectors: [while, when]
+
+example_query: "Find the gunshot sound while the door closes"
+
+classes:
+  dog_bark:
+    kind: sound
+    display: dog bark
+    aliases: [dog bark, dog barking, dog barks, barking dog, bark, barking]
+    prompts: ["the sound of a dog barking", "a dog barks"]
+    norm: {lo: 0.0, hi: 0.6}
+    threshold: 0.5
+  gunshot:
+    kind: sound
+    display: gunshot
+    aliases: [gunshot, gun shot, gunshots, gunfire, gun firing, gun fired, shot fired]
+    prompts: ["the sound of a gunshot", "a gun being fired"]
+    norm: {lo: 0.0, hi: 0.6}
+    threshold: 0.5
+  handclap:
+    kind: sound
+    display: handclap
+    aliases: [handclap, hand clap, clap, clapping, hands clapping]
+    prompts: ["the sound of hands clapping", "a single hand clap"]
+    norm: {lo: 0.0, hi: 0.6}
+    threshold: 0.5
+  bell:
+    kind: sound
+    display: bell
+    aliases: [bell, bell ringing, ringing bell, bell rings]
+    prompts: ["the sound of a bell ringing"]
+    norm: {lo: 0.0, hi: 0.6}
+    threshold: 0.5
+  door_closing:
+    kind: action
+    display: door closing
+    aliases: [door closes, door closing, door is closing, doors close, doors closing, doors are closing, door shuts, door is shutting]
+    prompts: ["sliding train doors closing", "a subway door sliding shut", "a door closing"]
+    norm: {lo: 0.15, hi: 0.35}
+    threshold: 0.5
+  person_sitting_down:
+    kind: action
+    display: person sitting down
+    aliases: [person sits down, someone sits down, person sitting down, someone sitting down, sitting down]
+    prompts: ["a person sitting down on a chair"]
+    norm: {lo: 0.15, hi: 0.35}
+    threshold: 0.5
+  person_waving:
+    kind: action
+    display: person waving
+    aliases: [person waves, someone waves, person waving, someone waving, waving]
+    prompts: ["a person waving their hand"]
+    norm: {lo: 0.15, hi: 0.35}
+    threshold: 0.5
+
+# Used only by notebook 03 diagnostics (PLAN.md §15 item 6 and the scope's "swinging door" concern).
+diagnostics:
+  door_prompt_sets:
+    archived_swinging: ["a swinging door closing"]
+    sliding: ["sliding train doors closing", "a subway door sliding shut"]
+    generic: ["a door closing"]
+    default: ["sliding train doors closing", "a subway door sliding shut", "a door closing"]
+  door_contrast_prompts: ["sliding train doors opening"]
