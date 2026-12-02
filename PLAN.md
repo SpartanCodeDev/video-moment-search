@@ -37,7 +37,7 @@ in Colab notebooks.
 
 ### Deviations from the scope document (state these openly in `results/summary.md`)
 1. The server runs in Colab instead of on a laptop; the user still uses it from their own browser.
-2. The 30-s door edit is rebuilt from the 9.1-s Wikimedia clip (the original archive is unavailable). Closing times are re-measured; targets stay 7.800 s and 23.800 s.
+2. The 30-s door edit is rebuilt from the 9.1-s Wikimedia clip (the original archive is unavailable). Closing starts stay at 7.800 s and 23.800 s, but the user-confirmed closing lasts 2.567 s (scope: 1.567 s), so the GT closings are 7.800–10.367 and 23.800–26.367. Door opening (diagnostics only): 5.233–7.367 and 21.233–23.367.
 3. Added step: sound boundaries can be refined with the audio energy envelope (§4.4). Results are reported **with and without** it.
 4. One visual source with many timing edits instead of 6 independent sources → tests timing sensitivity, **not** generalization.
 5. The demo page can load prepared sample clips with one click (convenience only).
@@ -197,7 +197,7 @@ If a download fails, the notebook tells the user which file to upload manually i
   Copy 2 is cut at frame 900 if needed.
 - Silent AAC audio (48 kHz mono). H.264 `yuv420p`, `+faststart`.
 - Ground truth `door_closing` = `[7.800, 7.800 + (b − a)/30]` and `[23.800, 23.800 + (b − a)/30]`
-  (expected ≈ 7.800–9.367 and 23.800–25.367 as in the scope). Optional `door_opening` intervals shifted the same way (diagnostics only).
+  (user-confirmed annotation: frames 123→200, so **7.800–10.367** and **23.800–26.367**, 2.567 s; the scope measured 1.567 s). Optional `door_opening` intervals shifted the same way (diagnostics only).
 
 ### 9.3 Sound assets
 - Decode at 48 kHz mono. Find sound segments with a 10 ms RMS envelope (frames within 30 dB of the file's peak; merge gaps < 0.15 s; drop segments < 0.03 s).
