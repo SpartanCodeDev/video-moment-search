@@ -1,0 +1,11 @@
+data/raw/
+data/work/
+data/assets/
+data/clips/
+data/manifest/
+cache/
+uploads/
+__pycache__/
+.ipynb_checkpoints/
+*.pyc
+results/*.zip
