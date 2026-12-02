@@ -300,12 +300,12 @@ Notebooks 02–05 run `scripts/prepare_data.py all` first if `data/clips/` is mi
 
 | Card | What | Depends on | Target (PKT) | Status |
 |---|---|---|---|---|
-| T01 | Repo skeleton + data prep + notebook 01 | — | Wed 15:30 | todo |
-| T02 | Core logic: types, config, events, refine, parser, matcher, baseline, metrics, search | T01 | Wed 16:30 | todo |
-| T03 | Media decode + CLAP/X-CLIP scorers + indexer + notebook 02 | T02 | Wed 18:00 | todo |
-| T04 | FastAPI server + web page + job runner + notebook 05 | T02, T03 | Wed 19:30 | todo |
-| T05 | Calibration (val) + notebook 03 | T01–T03 | Wed 21:00 | todo |
-| T06 | Evaluation (test) + results + notebook 04 | T05 | Wed 22:30 | todo |
+| T01 | Repo skeleton + data prep + notebook 01 | — | Wed 17:30 | ✅ approved (2 should-fix queued) |
+| T02 | Core logic: types, config, events, refine, parser, matcher, baseline, metrics, search | T01 | Wed 18:15 | in progress |
+| T03 | Media decode + CLAP/X-CLIP scorers + indexer + notebook 02 | T02 | Wed 19:45 | todo |
+| T04 | FastAPI server + web page + job runner + notebook 05 | T02, T03 | Wed 21:15 | todo |
+| T05 | Calibration (val) + notebook 03 | T01–T03 | Wed 22:30 | todo |
+| T06 | Evaluation (test) + results + notebook 04 | T05 | Thu 00:00 | todo |
 | — | Fixes, buffer, demo rehearsal | all | Thu 10:00 | — |
 
 **User manual steps:** M1 create repo (now) · M2 run notebook 01, confirm door frames, send numbers to planner (after T01) ·
