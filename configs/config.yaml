@@ -28,7 +28,7 @@ scoring:
 
 search:
   refine_sound_boundaries: true
-  refine_db_below_peak: 20.0
+  refine_db_below_peak: 30.0     # same audibility rule as the ground-truth measurement (PLAN §4.4); was 20
   refine_search_pad: 0.5
   refine_floor_db: -60.0
   envelope_frame: 0.01           # RMS envelope frame (s) stored in the index

@@ -113,7 +113,7 @@ or from the default priors in `config.yaml` for uncalibrated classes. `hi ≤ lo
 Applied to **score-derived sound events before matching** (never to supplied events, never to action events).
 Uses the clip's audio RMS envelope in dB (10 ms frames, stored in the index):
 search region `[start − 0.5, end + 0.5]` (clipped); `peak = max env` there; if `peak < −60 dB` keep the event unchanged;
-else threshold `max(peak − 20 dB, −60 dB)`; new `start` = start time of the first frame ≥ threshold, new `end` = end time of the last such frame.
+else threshold `max(peak − 30 dB, −60 dB)` (30 dB = the same audibility rule used to measure the ground truth, §9.3; it was 20 dB until notebook 03 showed that gunshots — a short loud crack plus a long quieter tail — were cut far shorter than their audible length); new `start` = start time of the first frame ≥ threshold, new `end` = end time of the last such frame.
 Event id and score stay the same. Baseline results get the same refinement on their sound interval (§7).
 
 ### 4.5 Gates (added after notebook 02 — see T07)
@@ -333,6 +333,7 @@ M5 run notebook 04, download results; run notebook 05 and rehearse the demo (aft
 1. One visual source (R211 door), reused across splits; no claim of generalization to other scenes.
 2. Sounds are clean effects mixed onto silence; real recordings with background noise would be harder (especially for boundary refinement).
 3. Ground-truth sound boundaries come from an automatic waveform rule, checked visually, not by careful listening per clip.
+   The refinement step uses the same −30 dB rule, so on these clean, silent backgrounds the "with refinement" localization is optimistic; the "without refinement" rows show the models' own localization.
 4. Only `dog_bark`, `gunshot`, `door_closing` are calibrated; other vocabulary classes use default thresholds.
 5. The system estimates timing only; it makes no claim about which event caused the other.
 6. The source clip shows the door opening before closing; X-CLIP may confuse opening with closing (measured in notebook 03).
