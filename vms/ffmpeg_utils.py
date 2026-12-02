@@ -78,6 +78,20 @@ def _write_temp_wav(audio: np.ndarray, sr: int) -> str:
     sf.write(path, np.asarray(audio, dtype=np.float32), sr, subtype="PCM_16")
     return path
 
+def _run_to_file(cmd: list[str], out_path: str, input_bytes: bytes | None = None) -> None:
+    """Run an ffmpeg command whose LAST argument is the output file.
+
+    ffmpeg writes to `out_path + ".tmp.mp4"` first and we rename it only on
+    success, so a crash never leaves a half-written file that looks finished.
+    """
+    tmp_path = out_path + ".tmp.mp4"
+    try:
+        run(cmd[:-1] + [tmp_path], input_bytes=input_bytes)
+        os.replace(tmp_path, out_path)
+    finally:
+        if os.path.exists(tmp_path):
+            os.remove(tmp_path)
+
 
 def encode_video_with_audio(frames: np.ndarray, fps: int, audio: np.ndarray,
                             sr: int, out_path: str) -> None:
@@ -99,7 +113,8 @@ def encode_video_with_audio(frames: np.ndarray, fps: int, audio: np.ndarray,
                "-pix_fmt", "yuv420p", "-r", str(fps),
                "-c:a", "aac", "-b:a", "128k", "-ar", str(sr), "-ac", "1",
                "-t", str(n / fps), "-movflags", "+faststart", out_path]
-        run(cmd, input_bytes=np.ascontiguousarray(frames, dtype=np.uint8).tobytes())
+        _run_to_file(cmd, out_path,
+                     input_bytes=np.ascontiguousarray(frames, dtype=np.uint8).tobytes())
     finally:
         os.remove(wav_path)
 
@@ -111,9 +126,9 @@ def mux_audio(video_path: str, audio: np.ndarray, sr: int, out_path: str) -> Non
     """
     wav_path = _write_temp_wav(audio, sr)
     try:
-        run(["ffmpeg", "-v", "error", "-y", "-i", video_path, "-i", wav_path,
-             "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy",
-             "-c:a", "aac", "-b:a", "128k", "-ar", "48000", "-ac", "1",
-             "-movflags", "+faststart", out_path])
+        _run_to_file(["ffmpeg", "-v", "error", "-y", "-i", video_path, "-i", wav_path,
+                      "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy",
+                      "-c:a", "aac", "-b:a", "128k", "-ar", "48000", "-ac", "1",
+                      "-movflags", "+faststart", out_path], out_path)
     finally:
         os.remove(wav_path)

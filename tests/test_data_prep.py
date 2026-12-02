@@ -200,3 +200,11 @@ def test_encode_and_decode_roundtrip(tmp_path):
     assert abs(float(probe["format"]["duration"]) - 1.0) <= 0.05
     decoded = ff.decode_audio_mono(out, SR)
     assert abs(len(decoded) - SR) <= 1100
+
+
+@needs_ffmpeg
+def test_failed_ffmpeg_leaves_no_output_file(tmp_path):
+    out = tmp_path / "out.mp4"
+    with pytest.raises(RuntimeError):
+        ff.mux_audio(str(tmp_path / "does_not_exist.mp4"), np.zeros(SR, np.float32), SR, str(out))
+    assert list(tmp_path.iterdir()) == []
