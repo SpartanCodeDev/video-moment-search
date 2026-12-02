@@ -284,7 +284,7 @@ Limitation: the door video itself appears in both splits.
 ## 13. Colab notebooks (thin: each code cell ≤ ~15 lines, logic lives in `vms/`)
 Every notebook starts with the same setup cell: set `REPO_URL`, clone into `/content/vms` (or `git pull` if present), `%cd /content/vms`,
 `pip install -q -r requirements.txt`, print GPU name. Optional `USE_DRIVE` flag mounts Drive and uses `/content/drive/MyDrive/vms_cache` as cache.
-Notebooks 02–05 run `scripts/prepare_data.py all` first if `data/clips/` is missing (needs `data/annotations/door_source.json`).
+Notebooks 02–05 run `scripts/prepare_data.py all` first if `data/clips/` is missing. `all` downloads the sources itself (fresh runtimes have an empty `data/raw/`) and needs `data/annotations/door_source.json` (see T01).
 
 | Notebook | Purpose | Card |
 |---|---|---|

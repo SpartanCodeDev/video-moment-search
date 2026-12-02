@@ -130,7 +130,11 @@ def save_waveform_overview(root: str, clip_ids: list[str], path: str) -> None
 `argparse` subcommands, all with `--root` (default `.`):
 `download` (download + sources.json) · `door-suggest` (decode source, motion plot, contact sheet of the suggested closing segment ±10 frames
 **and** the opening segment ±10 frames, print + save `data/work/door_source.json`) · `door-build` · `assets` · `clips` · `queries` · `verify` ·
-`all` (= door-build → assets → clips → queries → verify; `door-build` writes only `data/clips/test_door_silent.mp4`, and `clips` reuses it; uses `data/annotations/door_source.json` if present, else `data/work/door_source.json`, else exits with a clear message).
+`all` (= **download** → door-build → assets → clips → queries → verify). `all` must work in a **fresh Colab runtime** where `data/raw/` is empty:
+- It starts with the same step as `download` (sources + `sources.json`). Files already present are skipped, so re-running is cheap.
+- If any source is still missing after downloading, it exits with a clear message listing the missing files and where to upload them. It must not continue into `door-build`.
+- It reads the annotation from `data/annotations/door_source.json` if present, else `data/work/door_source.json`. If neither exists, it exits with a clear message saying "Run notebook 01 first".
+- `door-build` writes only `data/clips/test_door_silent.mp4`, and `clips` reuses it.
 
 ## notebooks/01_prepare_data.ipynb (thin)
 1. Markdown: what this notebook does (5 lines, plain English).
@@ -153,7 +157,8 @@ def save_waveform_overview(root: str, clip_ids: list[str], path: str) -> None
 7. `generate_queries` on a hand-made mini manifest (one positive clip, one wrong-time clip, one two-sound clip, the door_silent clip) → correct qtypes,
    expected ids, 3 queries per sound clip, 2 for door_silent.
 8. `clip_specs()` → 29 clips, 10 val, 19 test, unique ids, ids follow `{split}_{asset}_{suffix}`.
-9. (ffmpeg) `encode_video_with_audio` 30 frames 64×64 + 1 s of audio → ffprobe shows h264 + aac, duration ≈ 1.0 (±0.05); `decode_audio_mono` length within 48000 ± 1100.
+9. `all` in an empty temp root, with the download function monkeypatched to return missing files → exits with the "missing files" message and never calls the door-build step. Use a monkeypatch or a spy; no network.
+10. (ffmpeg) `encode_video_with_audio` 30 frames 64×64 + 1 s of audio → ffprobe shows h264 + aac, duration ≈ 1.0 (±0.05); `decode_audio_mono` length within 48000 ± 1100.
 
 ## Acceptance
 - `pytest -q` passes (ffmpeg tests may skip if ffmpeg is missing).
