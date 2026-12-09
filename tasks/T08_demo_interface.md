@@ -1,7 +1,7 @@
 # T08 — Demo interface: a page that explains itself + one-click start
 
 **Depends on:** T04, T06, T07 · **Commit prefix:** `T08:` · **Read first:** PLAN.md §8, §11, §12; the current `app/` and `notebooks/05_demo.ipynb`
-**Deadline:** tonight. The instructor demo is tomorrow. Keep it simple and **do not break what works**: a fallback tag `demo-v1` marks the current version.
+**Deadline:** tonight. The instructor demo is tomorrow. Keep it simple and **do not break what works**: a fallback branch `demo-v1` keeps the current working version.
 
 ## Goal
 Tomorrow the user presents **one browser page**, not five notebooks. The page must show, without any notebook:
