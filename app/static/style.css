@@ -18,6 +18,10 @@ button, select { padding: 8px 12px; font-size: 0.95rem; border-radius: 4px; bord
 button:not(:disabled) { cursor: pointer; }
 #search-button:not(:disabled) { background: #2457c5; color: #fff; border-color: #2457c5; }
 button:disabled, input:disabled, select:disabled { opacity: 0.55; }
+.chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: -6px 0 14px; }
+.chips-label { color: #666; font-size: 0.9rem; }
+.chip { padding: 4px 10px; font-size: 0.85rem; border-radius: 999px; background: #eef2fb; border-color: #c9d4ee; }
+.chip:hover { background: #dfe7fa; }
 #results { display: flex; flex-direction: column; gap: 6px; }
 #results .result { text-align: left; font-variant-numeric: tabular-nums; }
 #results .result:hover { background: #eaf0fd; }

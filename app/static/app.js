@@ -68,9 +68,13 @@ const display = (label) => displayNames[label] || label;
 async function loadVocabulary() {
   const r = await api("api/vocabulary");
   if (!r.ok) return;
-  for (const c of [...r.body.sounds, ...r.body.actions]) displayNames[c.label] = c.display;
-  $("vocab").textContent = "Sounds: " + r.body.sounds.map((c) => c.display).join(", ")
-    + " · Actions: " + r.body.actions.map((c) => c.display).join(", ");
+  const all = [...r.body.sounds, ...r.body.actions];
+  for (const c of all) displayNames[c.label] = c.display;
+  // Only calibrated classes give reliable results, so only they are offered (T09).
+  const names = (list) => list.filter((c) => c.calibrated).map((c) => c.display).join(", ") || "none";
+  const others = all.filter((c) => !c.calibrated).map((c) => c.display);
+  $("vocab").textContent = "Sounds: " + names(r.body.sounds) + " · Actions: " + names(r.body.actions)
+    + (others.length ? " · " + others.join(", ") + " (not calibrated)" : "");
   exampleQuery = r.body.example_query;
   queryBox.placeholder = exampleQuery;
 }
@@ -106,27 +110,39 @@ function waitForMetadata() {           // resolves with the duration (NaN if the
   });
 }
 
-async function handleFile(file) {
-  const gen = startNewClip();
-  if (!file.name.toLowerCase().endsWith(".mp4")) return setStatus("Please upload an MP4 file.", true);
-  if (file.size > MAX_BYTES) return setStatus("File is larger than 100 MiB.", true);
-  objectUrl = URL.createObjectURL(file);               // preview at once, before uploading
+// Shows the clip from a LOCAL object URL (seeking then works even if the server or tunnel
+// does not support HTTP range requests) and runs the browser-side checks.
+// Returns false if the clip was rejected or the user has moved on to another clip.
+async function previewAndCheck(file, gen) {
+  if (!file.name.toLowerCase().endsWith(".mp4")) { setStatus("Please upload an MP4 file.", true); return false; }
+  if (file.size > MAX_BYTES) { setStatus("File is larger than 100 MiB.", true); return false; }
+  objectUrl = URL.createObjectURL(file);
   const metadata = waitForMetadata();
   video.src = objectUrl;
   const duration = await metadata;
-  if (gen !== generation) return;
-  if (duration > MAX_SECONDS + 0.001) return setStatus("Video is longer than 60 seconds.", true);
-  setStatus("Uploading…");
-  setProgress(0);
-  const r = await uploadFile(file, gen);
+  if (gen !== generation) return false;
+  if (duration > MAX_SECONDS + 0.001) { setStatus("Video is longer than 60 seconds.", true); return false; }
+  return true;
+}
+
+// Common ending of both flows: {video_id, state} from the server -> ready or polling.
+function afterSubmit(r, gen, what) {
   if (gen !== generation) return;
   if (!r.ok) {
     setProgress(null);
-    return setStatus((r.body && r.body.error) || `Upload failed (${r.status}).`, true);
+    return setStatus((r.body && r.body.error) || `${what} failed (${r.status}).`, true);
   }
   videoId = r.body.video_id;
   if (r.body.state === "ready") onReady();
   else pollStatus(gen);
+}
+
+async function handleFile(file) {
+  const gen = startNewClip();
+  if (!(await previewAndCheck(file, gen))) return;
+  setStatus("Uploading…");
+  setProgress(0);
+  afterSubmit(await uploadFile(file, gen), gen, "Upload");
 }
 
 function uploadFile(file, gen) {
@@ -196,6 +212,10 @@ function renderResults(response) {
     link.textContent = response.example;
     link.addEventListener("click", (e) => { e.preventDefault(); queryBox.value = response.example; queryBox.focus(); });
     p.append(link);
+    const usage = document.createElement("p");
+    usage.className = "message";
+    usage.textContent = `Use: <sound> while/when <action>, e.g. "${response.example}"`;
+    resultsBox.append(usage);
     return;
   }
   if (response.results.length === 0) return showMessage("No match found.");
@@ -231,10 +251,20 @@ $("sample-button").addEventListener("click", async () => {
   if (!response || !response.ok) return setStatus("Could not load the sample.", true);
   const blob = await response.blob();
   if (gen !== generation) return;
-  handleFile(new File([blob], name, { type: "video/mp4" }));   // exactly the local-file flow
+  // Preview locally as before, but do NOT upload the bytes back: the server already has the file.
+  if (!(await previewAndCheck(new File([blob], name, { type: "video/mp4" }), gen))) return;
+  setStatus("Analysing sample…");
+  afterSubmit(await api(`api/samples/${encodeURIComponent(name)}/index`, { method: "POST" }), gen, "Analysis");
 });
 
 searchButton.addEventListener("click", runSearch);
+// Example chips: fill the box, and search right away when a clip is ready.
+for (const chip of document.querySelectorAll(".chip")) {
+  chip.addEventListener("click", () => {
+    queryBox.value = chip.textContent;
+    if (!searchButton.disabled) runSearch();
+  });
+}
 queryBox.addEventListener("keydown", (e) => { if (e.key === "Enter") runSearch(); });
 
 loadVocabulary();

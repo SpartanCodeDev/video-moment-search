@@ -19,16 +19,21 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
+from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from vms import media
 from vms.config import AppConfig, load_config
+from vms.indexer import video_id_for
 from vms.jobs import JobManager
+from vms.query import parse_query
 from vms.search import search
 
 CHUNK = 1024 * 1024                                # stream uploads 1 MiB at a time
 SAMPLE_NAME = re.compile(r"^[A-Za-z0-9_.-]+\.mp4$")
 DEFAULT_STATIC = Path(__file__).resolve().parent / "static"
+NOT_CALIBRATED = ("'{display}' is not calibrated yet, so results would be unreliable. "
+                  "Calibrated: gunshot, dog bark, door closing.")
 
 
 class SearchBody(BaseModel):
@@ -58,8 +63,13 @@ def _remove(path: str) -> None:
 
 
 def create_app(cfg: AppConfig, indexer, upload_dir: str, samples_dir: str | None = None,
-               static_dir: str | None = None, warm_up: bool = True) -> FastAPI:
-    """Build the app. Models load in a background thread so /api/health answers at once."""
+               static_dir: str | None = None, warm_up: bool = True, calibrated_only: bool = True) -> FastAPI:
+    """Build the app. Models load in a background thread so /api/health answers at once.
+
+    calibrated_only (demo safety, T09): refuse queries that use a class without
+    calibration, because its scores are unreliable (e.g. "waving" in a video
+    without people). This lives only in the web app; evaluation uses vms.search directly.
+    """
     jobs = JobManager(indexer)
 
     @asynccontextmanager
@@ -108,13 +118,30 @@ def create_app(cfg: AppConfig, indexer, upload_dir: str, samples_dir: str | None
         names.sort(key=lambda n: (not n.startswith("test_"), n))   # test_ clips first
         return {"samples": [{"name": n, "size": os.path.getsize(os.path.join(samples_dir, n))} for n in names]}
 
-    @app.get("/api/samples/{name}")
-    def sample_file(name: str):
-        # The strict name pattern (no "/" and no leading "..") blocks path traversal.
+    def sample_path(name: str) -> str | None:
+        """Full path of a sample, or None. The strict name pattern (no "/", no leading "..") blocks path traversal."""
         path = os.path.join(samples_dir or "", name)
         if not samples_dir or not SAMPLE_NAME.match(name) or name.startswith("..") or not os.path.isfile(path):
+            return None
+        return path
+
+    @app.get("/api/samples/{name}")
+    def sample_file(name: str):
+        path = sample_path(name)
+        if path is None:
             return error(404, "Sample not found.")
         return FileResponse(path, media_type="video/mp4")
+
+    @app.post("/api/samples/{name}/index")
+    def index_sample(name: str):
+        """Analyse a sample that is already on the server (no download + upload round trip)."""
+        path = sample_path(name)
+        if path is None:
+            return error(404, "Sample not found.")
+        video_id = video_id_for(path)          # same id as uploading the same bytes
+        if jobs.get_index(video_id) is not None:
+            return {"video_id": video_id, "state": "ready"}
+        return {"video_id": video_id, "state": jobs.submit(video_id, path)["state"]}
 
     @app.post("/api/videos")
     async def upload(file: UploadFile = File(...)):
@@ -132,7 +159,9 @@ def create_app(cfg: AppConfig, indexer, upload_dir: str, samples_dir: str | None
                     digest.update(chunk)
                     out.write(chunk)
             try:
-                media.validate(media.probe(tmp), cfg)
+                # ffprobe is a subprocess: run it in a worker thread so other requests are not frozen.
+                info = await run_in_threadpool(media.probe, tmp)
+                media.validate(info, cfg)
             except media.MediaError as exc:
                 return error(400, str(exc))
             video_id = digest.hexdigest()[:16]
@@ -163,7 +192,21 @@ def create_app(cfg: AppConfig, indexer, upload_dir: str, samples_dir: str | None
             if st["state"] == "error":
                 return error(409, st["error"] or "Analysis failed.")
             return error(409, "Video is still being analysed.")
+        if calibrated_only:
+            parsed = parse_query(body.query, cfg)
+            if parsed.supported:
+                for label in (parsed.sound_label, parsed.action_label):
+                    if not cfg.classes[label].calibrated:
+                        return not_calibrated(label)
         return search(index, body.query, cfg, body.method)
+
+    def not_calibrated(label: str) -> dict:
+        """A PLAN §8 "unsupported" response explaining that this class is not calibrated."""
+        return {"supported": False,
+                "message": NOT_CALIBRATED.format(display=cfg.classes[label].display),
+                "example": cfg.example_query,
+                "vocabulary": {"sounds": [cfg.classes[l].display for l in cfg.sound_labels()],
+                               "actions": [cfg.classes[l].display for l in cfg.action_labels()]}}
 
     # ---- the web page --------------------------------------------------------------
     app.mount("/", StaticFiles(directory=str(static_dir or DEFAULT_STATIC), html=True), name="static")
@@ -181,7 +224,9 @@ def create_app_from_env() -> FastAPI:
     samples_dir = os.environ.get("VMS_SAMPLES_DIR") or (default_samples if os.path.isdir(default_samples) else None)
     cfg = load_config(os.path.join(root, "configs", "config.yaml"),
                       os.path.join(root, "configs", "calibration.json"))
-    return create_app(cfg, Indexer(cfg, cache_dir=cache_dir), upload_dir, samples_dir)
+    calibrated_only = os.environ.get("VMS_DEMO_CALIBRATED_ONLY", "1").strip().lower() not in ("0", "false", "no")
+    return create_app(cfg, Indexer(cfg, cache_dir=cache_dir), upload_dir, samples_dir,
+                      calibrated_only=calibrated_only)
 
 
 _app: FastAPI | None = None
