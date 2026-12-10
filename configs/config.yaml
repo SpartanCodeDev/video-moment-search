@@ -13,6 +13,7 @@ audio:
   clap_padding: repeatpad        # repeatpad | pad   (chosen in calibration)
   trim_silence: true             # feed CLAP only the audible part of each 1-s window (PLAN §4.5)
   silence_floor_db: -50.0        # 10-ms frames quieter than this (dBFS) count as silence
+  ast_window: 1.0                # v2 (T14): AST window length, 1.0 or 0.5 s
 
 video:
   motion_gate: 1.0               # windows with less motion than this cannot contain an action (chosen in calibration)
@@ -22,9 +23,18 @@ models:
   xclip: microsoft/xclip-base-patch32
   clap_batch_size: 32
   xclip_batch_size: 16
+  # v2 (T14): sound model switch; clap = v1 behaviour
+  sound_backend: clap             # clap | ast
+  ast: MIT/ast-finetuned-audioset-10-10-0.4593
+  ast_batch_size: 32
 
 scoring:
   action_score_mode: cosine      # cosine | softmax (chosen in calibration)
+  # v2 (T12): sink prompts for the action scores; false = v1 behaviour
+  action_contrast: false
+  background_prompts: ["a still scene where nothing moves", "an empty place with no people"]
+  contrast_prompts:
+    door_closing: ["sliding train doors opening", "a door opening"]
 
 search:
   refine_sound_boundaries: true
@@ -33,6 +43,13 @@ search:
   refine_floor_db: -60.0
   envelope_frame: 0.01           # RMS envelope frame (s) stored in the index
   baseline_threshold: 0.5
+
+# v2 (T13): hysteresis events; enabled false = v1 behaviour
+hysteresis:
+  enabled: false
+  low_ratio: {door_closing: 1.0}   # theta_low = low_ratio x theta (chosen in calibration when enabled)
+  baseline_low_ratio: 1.0
+  min_event_bins: 1
 
 limits:
   max_duration_s: 60.0
@@ -100,3 +117,10 @@ diagnostics:
     generic: ["a door closing"]
     default: ["sliding train doors closing", "a subway door sliding shut", "a door closing"]
   door_contrast_prompts: ["sliding train doors opening"]
+
+# v2 (T14): AudioSet label names per sound class for the AST backend (class score = max sigmoid over these)
+ast_labels:
+  dog_bark: ["Bark", "Dog", "Yip", "Bow-wow"]
+  gunshot: ["Gunshot, gunfire", "Machine gun", "Cap gun", "Fusillade", "Artillery fire"]
+  handclap: ["Clapping", "Applause"]
+  bell: ["Bell", "Church bell", "Jingle bell", "Bicycle bell", "Tubular bells", "Chime"]
