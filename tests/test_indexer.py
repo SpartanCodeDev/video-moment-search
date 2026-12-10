@@ -198,3 +198,134 @@ def test_old_cache_without_gates_loads(cfg, fake_media, tmp_path):
     json.dump(data, open(path, "w"))
     old = ix.load_cached(idx.video_id)
     assert old.audio_db == [] and old.motion == []
+
+
+# --- T10: cache split into an audio part and a video part --------------------------
+
+import json as _json  # noqa: E402
+
+
+def _two_indexers(cfg_a, cfg_b, tmp_path):
+    """Two indexers sharing one cache folder, each with its own fake scorers."""
+    a = Indexer(cfg_a, cache_dir=str(tmp_path / "c"), device="cpu", clap=FakeClap(), xclip=FakeXClip())
+    b = Indexer(cfg_b, cache_dir=str(tmp_path / "c"), device="cpu", clap=FakeClap(), xclip=FakeXClip())
+    return a, b
+
+
+def test_second_call_uses_no_scorer(cfg, fake_media, tmp_path):
+    first, second = _two_indexers(cfg, cfg, tmp_path)
+    first.index_video(fake_media)
+    second.index_video(fake_media)
+    assert (second.clap.calls, second.xclip.calls) == (0, 0)
+
+
+def test_sound_prompt_change_reruns_only_clap(cfg, fake_media, tmp_path):
+    changed = with_class_overrides(cfg, "gunshot", prompts=["a loud bang"])
+    first, second = _two_indexers(cfg, changed, tmp_path)
+    first.index_video(fake_media)
+    idx = second.index_video(fake_media)
+    assert (second.clap.calls, second.xclip.calls) == (1, 0)
+    assert first.video_hash() == second.video_hash() and first.audio_hash() != second.audio_hash()
+    assert len(idx.raw_scores["door_closing"]) == len(idx.grid)
+
+
+def test_action_prompt_change_reruns_only_xclip(cfg, fake_media, tmp_path):
+    changed = with_class_overrides(cfg, "door_closing", prompts=["a door shutting"])
+    first, second = _two_indexers(cfg, changed, tmp_path)
+    first.index_video(fake_media)
+    second.index_video(fake_media)
+    assert (second.clap.calls, second.xclip.calls) == (0, 1)
+    assert first.audio_hash() == second.audio_hash() and first.video_hash() != second.video_hash()
+
+
+@pytest.mark.parametrize("changes", [
+    {"motion_gate": 3.0}, {"baseline_threshold": 0.2}, {"refine_sound_boundaries": False}])
+def test_search_time_settings_rerun_nothing(cfg, fake_media, tmp_path, changes):
+    first, second = _two_indexers(cfg, with_overrides(cfg, **changes), tmp_path)
+    first.index_video(fake_media)
+    second.index_video(fake_media)
+    assert (second.clap.calls, second.xclip.calls) == (0, 0)
+
+
+def test_threshold_and_norm_change_rerun_nothing(cfg, fake_media, tmp_path):
+    changed = with_class_overrides(cfg, "door_closing", threshold=0.9, norm_lo=0.2, norm_hi=0.4)
+    first, second = _two_indexers(cfg, changed, tmp_path)
+    first.index_video(fake_media)
+    second.index_video(fake_media)
+    assert (second.clap.calls, second.xclip.calls) == (0, 0)
+
+
+@pytest.mark.parametrize("changes, part", [
+    ({"clap_padding": "pad"}, "a"), ({"trim_silence": False}, "a"), ({"silence_floor_db": -40.0}, "a"),
+    ({"audio_window": 0.5}, "a"), ({"sample_rate": 44100}, "a"), ({"envelope_frame": 0.02}, "a"),
+    ({"clap_model": "other/clap"}, "a"),
+    ({"action_score_mode": "softmax"}, "v"), ({"video_window": 1.0}, "v"), ({"video_frames": 16}, "v"),
+    ({"xclip_model": "other/xclip"}, "v"), ({"step": 0.5}, "both")])
+def test_hash_contents(cfg, tmp_path, changes, part):
+    base = Indexer(cfg, cache_dir=str(tmp_path))
+    other = Indexer(with_overrides(cfg, **changes), cache_dir=str(tmp_path))
+    audio_changed = base.audio_hash() != other.audio_hash()
+    video_changed = base.video_hash() != other.video_hash()
+    assert (audio_changed, video_changed) == {"a": (True, False), "v": (False, True), "both": (True, True)}[part]
+    assert base.config_hash() == f"{base.audio_hash()}-{base.video_hash()}"
+
+
+def test_merged_index_equals_uncached_build(cfg, fake_media, tmp_path):
+    fresh = _indexer(cfg, tmp_path / "x").index_video(fake_media, use_cache=False)
+    ix = _indexer(cfg, tmp_path)
+    built = ix.index_video(fake_media, use_cache=False)
+    os.remove(ix.cache_path(built.video_id))                # force a merge from the two parts
+    merged = ix.load_cached(built.video_id)
+    assert merged.raw_scores == built.raw_scores == fresh.raw_scores
+    assert merged.audio_db == built.audio_db and merged.motion == built.motion and merged.env_db == built.env_db
+    assert merged.to_dict() == built.to_dict()
+    assert list(merged.raw_scores) == list(cfg.classes)     # same class order as v1
+
+
+def test_needs_both_parts(cfg, fake_media, tmp_path):
+    ix = _indexer(cfg, tmp_path)
+    idx = ix.index_video(fake_media)
+    os.remove(ix.part_path(idx.video_id, "v"))
+    assert ix.load_cached(idx.video_id) is None
+    again = ix.index_video(fake_media)
+    assert (ix.clap.calls, ix.xclip.calls) == (1, 2) and again.raw_scores == idx.raw_scores
+
+
+def test_old_single_file_cache_ignored(cfg, fake_media, tmp_path):
+    ix = _indexer(cfg, tmp_path)
+    vid = video_id_for(fake_media)
+    os.makedirs(ix.cache_dir, exist_ok=True)
+    with open(f"{ix.cache_dir}/{vid}_0123456789ab.json", "w") as f:     # a v1-style file
+        _json.dump({"video_id": vid, "garbage": True}, f)
+    assert ix.load_cached(vid) is None
+    ix.index_video(fake_media)
+    assert (ix.clap.calls, ix.xclip.calls) == (1, 1)
+
+
+def test_parts_written_atomically(cfg, fake_media, tmp_path):
+    ix = _indexer(cfg, tmp_path)
+    idx = ix.index_video(fake_media)
+    files = sorted(os.listdir(ix.cache_dir))
+    assert not any(f.endswith(".tmp") for f in files)
+    assert os.path.basename(ix.part_path(idx.video_id, "a")) in files
+    assert os.path.basename(ix.part_path(idx.video_id, "v")) in files
+    a = _json.load(open(ix.part_path(idx.video_id, "a")))
+    v = _json.load(open(ix.part_path(idx.video_id, "v")))
+    assert set(a["raw_scores"]) == set(cfg.sound_labels()) and set(v["raw_scores"]) == set(cfg.action_labels())
+
+
+def test_models_loaded_before_timing(cfg, fake_media, tmp_path, monkeypatch):
+    """Only the model a missing part needs is loaded, and before the clock starts."""
+    loaded = []
+    ix = Indexer(cfg, cache_dir=str(tmp_path / "c"), device="cpu")
+    monkeypatch.setattr(ix, "_ensure_clap", lambda: (loaded.append("clap"), setattr(ix, "clap", FakeClap())))
+    monkeypatch.setattr(ix, "_ensure_xclip", lambda: (loaded.append("xclip"), setattr(ix, "xclip", FakeXClip())))
+    ix.index_video(fake_media)
+    assert loaded == ["clap", "xclip"]
+    loaded.clear()
+    other = Indexer(with_class_overrides(cfg, "door_closing", prompts=["x"]), cache_dir=str(tmp_path / "c"),
+                    device="cpu")
+    monkeypatch.setattr(other, "_ensure_clap", lambda: loaded.append("clap"))
+    monkeypatch.setattr(other, "_ensure_xclip", lambda: (loaded.append("xclip"), setattr(other, "xclip", FakeXClip())))
+    other.index_video(fake_media)
+    assert loaded == ["xclip"]
