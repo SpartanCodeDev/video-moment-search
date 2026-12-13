@@ -37,8 +37,9 @@ then measures every step on the same clips: **v1 → +contrast prompts → +hyst
 | **T15** | — | Calibrate every experiment on val (incl. new val clips) | — |
 | **T16** | — | Evaluate every experiment on test; tIoU 0.5 **and** 0.3; per variant (clean / boundary / noisy); **no-refinement rows first** | — |
 | **T17** | 5 (one scene) | *Optional, needs people:* a small pilot with new videos found or filmed by the team | — |
+| **T20** | users ask "when the door opens" | **Door opening** as a calibrated action (new clips with sounds during openings; extra queries) | `door_opening_class: false` |
 
-Order: T10 → T11 → T12 → T13 → T14 → T15 → T16 (→ T17). T12–T14 are independent of each other; keep the order for simple reviews.
+Order: T10 → T11 → T12 → T13 → T14 → **T20** → T15 → T16 (→ T17). Before T15 the planner merges `main` (app fixes T18/T19) into `v2`. T12–T14 are independent of each other; keep the order for simple reviews.
 
 ## 3. Experiments (defined now, before any v2 result — R3)
 | Name | Switches | Calibration |
@@ -48,6 +49,7 @@ Order: T10 → T11 → T12 → T13 → T14 → T15 → T16 (→ T17). T12–T14 
 | `contrast` | action_contrast | tuned |
 | `contrast_hyst` | action_contrast + hysteresis | tuned |
 | `full_v2` | action_contrast + hysteresis + sound_backend = ast | tuned |
+| `full_v2_open` | full_v2 + door_opening_class (adds the action "door opening") | tuned |
 Each experiment is evaluated with both methods (overlap, baseline) and refinement on/off, so every comparison stays fair.
 
 ## 4. Data v2 (T11)
@@ -78,4 +80,5 @@ At the end the planner writes `results_v2/FINDINGS_v2.md`; **only if v2 is bette
 | T14 | todo |
 | T15 | todo |
 | T16 | todo |
+| T20 | todo (after T14) |
 | T17 | optional |
