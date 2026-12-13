@@ -119,7 +119,8 @@ def test_upload_index_and_search(cfg, tmp_path):
     assert len(body["video_id"]) == 16 and body["state"] in ("queued", "processing", "ready")
     assert wait_ready(app, body["video_id"])["state"] == "ready"
     st = client.get(f"/api/videos/{body['video_id']}/status").json()
-    assert st == {"video_id": body["video_id"], "state": "ready", "progress": 1.0, "stage": "done", "error": None}
+    assert st == {"video_id": body["video_id"], "state": "ready", "progress": 1.0, "stage": "done", "error": None,
+                  "notes": [], "converted": False}                          # T18: uploads report conversion notes
     res = client.post(f"/api/videos/{body['video_id']}/search", json={"query": QUERY}).json()
     assert res["supported"] and res["method"] == "overlap" and len(res["results"]) == 1
     hit = res["results"][0]
@@ -201,20 +202,26 @@ def test_too_large_is_413_and_cleaned_up(cfg, tmp_path):
     assert os.listdir(tmp_path / "uploads") == [] and indexer.calls == 0
 
 
-def test_wrong_extension_is_400(cfg, tmp_path):
-    client, _, _ = make_client(cfg, tmp_path)
+@pytest.mark.skipif(__import__("shutil").which("ffmpeg") is None, reason="ffmpeg not installed")
+def test_non_mp4_name_accepted_then_conversion_error(cfg, tmp_path):
+    """T18: any file name is accepted; bytes ffmpeg cannot convert end as a job error, files cleaned up."""
+    client, app, _ = make_client(cfg, tmp_path)
     r = upload(client, name="clip.mkv")
-    assert r.status_code == 400 and r.json() == {"error": "Please upload an MP4 file."}
-    assert not os.path.exists(tmp_path / "uploads") or os.listdir(tmp_path / "uploads") == []
+    assert r.status_code == 200
+    st = wait_ready(app, r.json()["video_id"])
+    assert st["state"] == "error" and st["error"].startswith("Could not convert this video")
+    assert os.listdir(tmp_path / "uploads") == []
 
 
-def test_invalid_media_is_400_and_cleaned_up(cfg, tmp_path, monkeypatch):
+def test_invalid_media_is_job_error_and_cleaned_up(cfg, tmp_path, monkeypatch):
     def bad_validate(info, c):
         raise media.MediaError("Only MP4 files with H.264 video and AAC audio are supported.")
     monkeypatch.setattr(media, "validate", bad_validate)
-    client, _, _ = make_client(cfg, tmp_path)
+    client, app, _ = make_client(cfg, tmp_path)
     r = upload(client)
-    assert r.status_code == 400 and r.json()["error"].startswith("Only MP4 files")
+    assert r.status_code == 200                                   # T18: checks run in the job now
+    st = wait_ready(app, r.json()["video_id"])
+    assert st["state"] == "error" and st["error"].startswith("Only MP4 files")
     assert os.listdir(tmp_path / "uploads") == []
 
 
@@ -387,3 +394,78 @@ def test_probe_runs_in_threadpool(cfg, tmp_path, monkeypatch):
     client, _, _ = make_client(cfg, tmp_path)
     assert upload(client).status_code == 200
     assert names and names[0].startswith("AnyIO worker thread")
+
+
+# --- T18: answer key and the "door opens" message -----------------------------------
+
+EVENTS_HEADER = "clip_id,event_id,label,kind,start,end,method\n"
+EVENTS_ROWS = [
+    "test_g,gt-door-0,door_closing,action,7.8,10.3667,frame_annotation",
+    "test_g,gt-door-1,door_closing,action,23.8,26.3667,frame_annotation",
+    "test_g,gt-open-0,door_opening,aux,5.2333,7.3667,frame_annotation",
+    "test_g,gt-open-1,door_opening,aux,21.2333,23.3667,frame_annotation",
+    "test_g,gt-snd-0,gunshot,sound,24.1,24.4,measured_waveform",
+    "test_other,gt-snd-0,dog_bark,sound,8.0,8.3,measured_waveform",
+]
+
+
+def _samples_with_manifest(tmp_path, manifest=True):
+    root = tmp_path / "data"
+    (root / "clips").mkdir(parents=True)
+    for name in ("test_g.mp4", "test_nothing.mp4"):
+        (root / "clips" / name).write_bytes(b"x")
+    if manifest:
+        (root / "manifest").mkdir()
+        (root / "manifest" / "events.csv").write_text(EVENTS_HEADER + "\n".join(EVENTS_ROWS) + "\n")
+    return str(root / "clips")
+
+
+def test_truth_for_sample(cfg, tmp_path):
+    client, _, _ = make_client(cfg, tmp_path, samples_dir=_samples_with_manifest(tmp_path))
+    t = client.get("/api/samples/test_g.mp4/truth").json()
+    assert t["available"] is True
+    assert t["sounds"] == [{"label": "gunshot", "display": "gunshot", "start": 24.1, "end": 24.4}]
+    assert t["door_closing"] == [{"start": 7.8, "end": 10.3667}, {"start": 23.8, "end": 26.3667}]
+    assert t["door_opening"] == [{"start": 5.2333, "end": 7.3667}, {"start": 21.2333, "end": 23.3667}]
+    assert client.get("/api/samples/test_nothing.mp4/truth").json() == {"available": False}
+
+
+def test_truth_bad_names_and_missing_manifest(cfg, tmp_path):
+    client, _, _ = make_client(cfg, tmp_path, samples_dir=_samples_with_manifest(tmp_path, manifest=False))
+    assert client.get("/api/samples/test_g.mp4/truth").json() == {"available": False}
+    for name in ("missing.mp4", "..secret.mp4", "notes.txt"):
+        r = client.get(f"/api/samples/{name}/truth")
+        assert r.status_code == 404 and "error" in r.json()
+    assert client.get("/api/samples/..%2Fsecret.mp4/truth").status_code != 200
+
+
+def test_truth_explicit_manifest_dir(cfg, tmp_path):
+    clips = _samples_with_manifest(tmp_path)
+    app = create_app(cfg, FakeIndexer(), str(tmp_path / "u"), samples_dir=clips, warm_up=False,
+                     manifest_dir=str(tmp_path / "elsewhere"))
+    assert TestClient(app).get("/api/samples/test_g.mp4/truth").json() == {"available": False}
+
+
+@pytest.mark.parametrize("query", ["Find the gunshot sound when the door opens", "find the dog bark while doors open"])
+def test_door_opens_message(cfg, tmp_path, query):
+    client, app, _ = make_client(cfg, tmp_path)
+    vid = upload(client).json()["video_id"]
+    wait_ready(app, vid)
+    res = client.post(f"/api/videos/{vid}/search", json={"query": query}).json()
+    assert res["supported"] is False
+    assert res["message"] == "'door opening' is not supported yet — only 'door closes'."
+    assert res["example"] == cfg.example_query and set(res["vocabulary"]) == {"sounds", "actions"}
+
+
+def test_normal_query_unchanged_by_t18(cfg, tmp_path):
+    """The API answer equals vms.search.search on the same index (no change to results)."""
+    from vms.search import search
+    client, app, indexer = make_client(cfg, tmp_path)
+    vid = upload(client).json()["video_id"]
+    wait_ready(app, vid)
+    # (overlap only: the fake index has supplied events but no raw scores for the baseline)
+    api_answer = client.post(f"/api/videos/{vid}/search", json={"query": QUERY, "method": "overlap"}).json()
+    assert api_answer == search(indexer.cache[vid], QUERY, cfg, "overlap") and len(api_answer["results"]) == 1
+    # an unsupported query without "open" keeps the parser's own message
+    res = client.post(f"/api/videos/{vid}/search", json={"query": "find the cat"}).json()
+    assert res["message"].startswith("Sorry")

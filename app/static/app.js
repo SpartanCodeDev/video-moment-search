@@ -2,8 +2,7 @@
 // Every request uses a RELATIVE url ("api/...") so the page works behind any proxy path.
 "use strict";
 
-const MAX_BYTES = 100 * 1024 * 1024;   // same limits as the server (the server checks again)
-const MAX_SECONDS = 60;
+const MAX_BYTES = 100 * 1024 * 1024;   // same limit as the server (the server checks again)
 const POLL_MS = 500;
 
 const $ = (id) => document.getElementById(id);
@@ -24,6 +23,7 @@ let objectUrl = null;
 let pollTimer = null;
 let displayNames = {};                 // "gunshot" -> "gunshot", "door_closing" -> "door closing"
 let exampleQuery = "";
+let askable = { sounds: [], actions: [] };   // calibrated classes, for the "You can ask about" line
 
 // ---------- small helpers ----------
 
@@ -73,6 +73,7 @@ async function loadVocabulary() {
   // Only calibrated classes give reliable results, so only they are offered (T09).
   const names = (list) => list.filter((c) => c.calibrated).map((c) => c.display).join(", ") || "none";
   const others = all.filter((c) => !c.calibrated).map((c) => c.display);
+  askable = { sounds: names(r.body.sounds), actions: names(r.body.actions) };
   $("vocab").textContent = "Sounds: " + names(r.body.sounds) + " · Actions: " + names(r.body.actions)
     + (others.length ? " · " + others.join(", ") + " (not calibrated)" : "");
   exampleQuery = r.body.example_query;
@@ -98,31 +99,43 @@ function startNewClip() {
   queryBox.value = "";
   setSearchEnabled(false);
   setProgress(null);
+  setNotes([]);
+  $("answer-key").hidden = true;
+  $("answer-key").replaceChildren();
   if (objectUrl) URL.revokeObjectURL(objectUrl);
   objectUrl = null;
   return generation;
+}
+
+function setNotes(notes) {             // conversion notes from the server, shown under the status line
+  $("notes").textContent = (notes || []).join(" ");
 }
 
 function waitForMetadata() {           // resolves with the duration (NaN if the browser cannot read it)
   return new Promise((resolve) => {
     video.addEventListener("loadedmetadata", () => resolve(video.duration), { once: true });
     video.addEventListener("error", () => resolve(NaN), { once: true });
+    setTimeout(() => resolve(NaN), 5000);   // some formats never fire either event
   });
 }
 
+// Plays a Blob in the player (always from a local object URL, so seeking always works).
+function showBlob(blob) {
+  if (objectUrl) URL.revokeObjectURL(objectUrl);
+  objectUrl = URL.createObjectURL(blob);
+  video.src = objectUrl;
+}
+
 // Shows the clip from a LOCAL object URL (seeking then works even if the server or tunnel
-// does not support HTTP range requests) and runs the browser-side checks.
+// does not support HTTP range requests). Any format is sent to the server, which converts it
+// and trims it to 60 s (T18), so only the size is checked here.
 // Returns false if the clip was rejected or the user has moved on to another clip.
 async function previewAndCheck(file, gen) {
-  if (!file.name.toLowerCase().endsWith(".mp4")) { setStatus("Please upload an MP4 file.", true); return false; }
   if (file.size > MAX_BYTES) { setStatus("File is larger than 100 MiB.", true); return false; }
-  objectUrl = URL.createObjectURL(file);
   const metadata = waitForMetadata();
-  video.src = objectUrl;
-  const duration = await metadata;
-  if (gen !== generation) return false;
-  if (duration > MAX_SECONDS + 0.001) { setStatus("Video is longer than 60 seconds.", true); return false; }
-  return true;
+  showBlob(file);
+  await metadata;                      // the browser may not play every format: that is fine
+  return gen === generation;
 }
 
 // Common ending of both flows: {video_id, state} from the server -> ready or polling.
@@ -133,8 +146,16 @@ function afterSubmit(r, gen, what) {
     return setStatus((r.body && r.body.error) || `${what} failed (${r.status}).`, true);
   }
   videoId = r.body.video_id;
-  if (r.body.state === "ready") onReady();
-  else pollStatus(gen);
+  pollStatus(gen, 0);                  // ask at once: the status also carries conversion notes (T18)
+}
+
+// After a conversion, play the converted MP4 the server analysed (e.g. HEVC .mov in Chrome).
+async function playConverted(id, gen) {
+  const response = await fetch(`api/videos/${id}/file`).catch(() => null);
+  if (gen !== generation || !response || !response.ok) return;
+  const blob = await response.blob();
+  if (gen !== generation) return;
+  showBlob(blob);
 }
 
 async function handleFile(file) {
@@ -165,21 +186,24 @@ function uploadFile(file, gen) {
   });
 }
 
-function pollStatus(gen) {
+function pollStatus(gen, delay = POLL_MS) {
   pollTimer = setTimeout(async () => {
     const r = await api(`api/videos/${videoId}/status`);
     if (gen !== generation) return;
     if (!r.ok) return setStatus((r.body && r.body.error) || "Lost track of the analysis.", true);
     const s = r.body;
-    if (s.state === "ready") return onReady();
+    setNotes(s.notes);
+    if (s.state === "ready") return onReady(s, gen);
     if (s.state === "error") { setProgress(null); return setStatus(s.error || "Analysis failed.", true); }
-    setStatus(`Analysing… ${s.stage} (${Math.round(s.progress * 100)}%)`);
+    const what = s.stage === "converting" ? "Converting the video…" : `Analysing… ${s.stage}`;
+    setStatus(`${what} (${Math.round(s.progress * 100)}%)`);
     setProgress(s.progress);
     pollStatus(gen);
-  }, POLL_MS);
+  }, delay);
 }
 
-function onReady() {
+function onReady(s, gen) {
+  if (s.converted) playConverted(videoId, gen);   // the browser may not play the original (e.g. HEVC .mov)
   setProgress(null);
   setStatus("Ready. Type a query and press Search.");
   setSearchEnabled(true);
@@ -204,34 +228,84 @@ async function runSearch() {
   renderResults(r.body);
 }
 
+function paragraph(text, className = "message") {
+  const p = document.createElement("p");
+  p.className = className;
+  p.textContent = text;
+  return p;
+}
+
+// One plain sentence that says why a result was (or was not) returned.
+function explanation(response, result) {
+  const sound = display(response.query.sound), action = display(response.query.action);
+  if (!result) return `No ${sound} was found overlapping a detected ${action} in this clip.`;
+  const s = result.sound, a = result.action;
+  return `The ${sound} at ${fmt(s.start)}–${fmt(s.end)} s happens while the ${action} is detected `
+    + `(${fmt(a.start)}–${fmt(a.end)} s), so it is returned.`;
+}
+
 function renderResults(response) {
   if (!response.supported) {
-    const p = showMessage(response.message + " Try: ");
+    const p = showMessage(response.message);
+    const ask = paragraph(`You can ask about — sounds: ${askable.sounds} · actions: ${askable.actions}. Example: `);
     const link = document.createElement("a");
     link.href = "#";
     link.textContent = response.example;
     link.addEventListener("click", (e) => { e.preventDefault(); queryBox.value = response.example; queryBox.focus(); });
-    p.append(link);
-    const usage = document.createElement("p");
-    usage.className = "message";
-    usage.textContent = `Use: <sound> while/when <action>, e.g. "${response.example}"`;
-    resultsBox.append(usage);
+    ask.append(link);
+    p.after(ask);
     return;
   }
-  if (response.results.length === 0) return showMessage("No match found.");
-  resultsBox.replaceChildren(...response.results.map((r) => {
+  if (response.results.length === 0) {
+    resultsBox.replaceChildren(paragraph("No match found."), paragraph(explanation(response, null), "message explain"));
+    return;
+  }
+  const explain = paragraph("", "message explain");
+  const buttons = response.results.map((r) => {
     const s = r.sound, a = r.action;
     const button = document.createElement("button");
     button.type = "button";
     button.className = "result";
     button.textContent = `${display(s.label)} ${fmt(s.start)}–${fmt(s.end)} s · `
       + `${display(a.label)} ${fmt(a.start)}–${fmt(a.end)} s (overlap ${fmt(r.overlap)} s)`;
-    button.addEventListener("click", () => {
+    button.select = (play) => {
+      for (const b of buttons) b.classList.toggle("active", b === button);
+      explain.textContent = explanation(response, r);
       video.currentTime = s.start;     // the unrounded number from the JSON, not the label text
-      video.play();
-    });
+      if (play) video.play(); else video.pause();
+    };
+    button.addEventListener("click", () => button.select(true));
     return button;
-  }));
+  });
+  resultsBox.replaceChildren(...buttons, explain);
+  buttons[0].select(false);            // jump to the first result automatically, paused
+}
+
+// ---------- answer key for sample clips ----------
+
+async function showAnswerKey(name, gen) {
+  const r = await api(`api/samples/${encodeURIComponent(name)}/truth`);
+  if (gen !== generation || !r.ok || !r.body.available) return;
+  const box = $("answer-key");
+  const parts = [];
+  const times = (list) => list.map((iv) => {   // each time is a link that seeks the player there
+    const link = document.createElement("a");
+    link.href = "#";
+    link.textContent = `${fmt(iv.start)}–${fmt(iv.end)} s`;
+    link.addEventListener("click", (e) => { e.preventDefault(); video.currentTime = iv.start; video.pause(); });
+    return link;
+  });
+  for (const s of r.body.sounds) parts.push([`${s.display} at `, times([s])]);
+  if (r.body.door_closing.length) parts.push(["door closes ", times(r.body.door_closing)]);
+  if (r.body.door_opening.length) parts.push(["door opens ", times(r.body.door_opening)]);
+  const nodes = ["Answer key — "];
+  parts.forEach(([label, links], i) => {
+    if (i > 0) nodes.push(" · ");
+    nodes.push(label);
+    links.forEach((link, j) => { if (j > 0) nodes.push(", "); nodes.push(link); });
+  });
+  box.replaceChildren(...nodes);
+  box.hidden = false;
 }
 
 // ---------- wiring ----------
@@ -254,6 +328,7 @@ $("sample-button").addEventListener("click", async () => {
   // Preview locally as before, but do NOT upload the bytes back: the server already has the file.
   if (!(await previewAndCheck(new File([blob], name, { type: "video/mp4" }), gen))) return;
   setStatus("Analysing sample…");
+  showAnswerKey(name, gen);            // only for samples: uploads have no ground truth
   afterSubmit(await api(`api/samples/${encodeURIComponent(name)}/index`, { method: "POST" }), gen, "Analysis");
 });
 

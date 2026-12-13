@@ -34,6 +34,21 @@ class ProbeInfo:
     format_start: float
     video_start: float | None
     audio_start: float | None
+    rotation: float = 0.0     # degrees from a "rotate" tag or a Display Matrix (phone videos); 0 = upright
+
+
+def _rotation(video: dict | None) -> float:
+    """Rotation of the video stream in degrees (0 if none). Phones store it as a tag or as side data."""
+    if not video:
+        return 0.0
+    tag = _float_or_none(video.get("tags", {}).get("rotate"))
+    if tag:
+        return tag
+    for side in video.get("side_data_list", []) or []:
+        value = _float_or_none(side.get("rotation"))
+        if value:
+            return value
+    return 0.0
 
 
 def _float_or_none(value) -> float | None:
@@ -73,6 +88,7 @@ def probe(path: str) -> ProbeInfo:
         format_start=_float_or_none(fmt.get("start_time")) or 0.0,
         video_start=_float_or_none(video.get("start_time")) if video else None,
         audio_start=_float_or_none(audio.get("start_time")) if audio else None,
+        rotation=_rotation(video),
     )
 
 
@@ -183,3 +199,74 @@ def window_motion(frames: list[np.ndarray]) -> float:
         return 0.0
     gray = [np.asarray(f, dtype=np.float32).mean(axis=2) for f in frames]
     return float(np.mean([np.abs(b - a).mean() for a, b in zip(gray, gray[1:])]))
+
+
+# ---------------------------------------------------------------------------
+# T18: accept common video files by converting them to the format we analyse
+# ---------------------------------------------------------------------------
+
+NOTE_CONVERTED = "Converted to MP4 (H.264 + AAC) so it can be analysed."
+NOTE_TRIMMED = "Trimmed to the first 60 seconds."
+NOTE_ROTATED = "Rotated upright."
+NOTE_SILENT = "This video had no sound, so a silent track was added — no sounds can be found in it."
+
+
+def normalize_video(src: str, dst: str, cfg: AppConfig) -> list[str]:
+    """Make `dst` an MP4 (H.264 + AAC, at most max_duration_s) from any common video file.
+
+    A file that already fits (and is not rotated) is COPIED byte-for-byte, so sample
+    clips behave exactly as before. Anything else is converted with ffmpeg; this also
+    straightens rotated phone videos, which PyAV would otherwise decode sideways. Returns
+    short notes for the user (empty list = nothing was changed). This is slow:
+    the web server must call it in a worker thread.
+    """
+    import shutil
+
+    try:
+        info = probe(src)
+    except MediaError as exc:
+        raise MediaError("Could not read this file as a video.") from exc
+    if info.video_codec is None:
+        raise MediaError("This file has no video.")
+
+    fits = (src.lower().endswith(".mp4") and "mp4" in info.format_name
+            and info.video_codec == "h264" and info.audio_codec == "aac"
+            and info.duration <= cfg.max_duration_s + 1e-3 and info.rotation == 0)
+    if fits:
+        shutil.copyfile(src, dst)
+        notes: list[str] = []
+    else:
+        notes = [NOTE_CONVERTED]
+        has_audio = info.audio_codec is not None
+        cmd = ["ffmpeg", "-v", "error", "-y", "-i", src]
+        if not has_audio:  # a silent track, so every clip has audio (the app expects it)
+            cmd += ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=mono"]
+        # A small margin below the limit, so the result surely passes validate().
+        cmd += ["-t", str(cfg.max_duration_s - 0.05),
+                "-map", "0:v:0", "-map", "0:a:0" if has_audio else "1:a:0",
+                "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p",
+                # Width at most 1280 and always even (H.264 needs even sizes; e.g. 853x480 inputs).
+                "-vf", "scale='min(1280,trunc(iw/2)*2)':-2", "-r", "30",
+                "-c:a", "aac", "-b:a", "128k", "-ar", "48000", "-ac", "1",
+                "-shortest", "-movflags", "+faststart", dst + ".tmp.mp4"]
+        try:
+            ff.run(cmd)
+            os.replace(dst + ".tmp.mp4", dst)
+        except RuntimeError as exc:
+            raise MediaError("Could not convert this video: it may be damaged or use an unusual format.") from exc
+        finally:
+            if os.path.exists(dst + ".tmp.mp4"):
+                os.remove(dst + ".tmp.mp4")
+        if info.duration > cfg.max_duration_s + 1e-3:
+            notes.append(NOTE_TRIMMED)
+        if info.rotation != 0:
+            notes.append(NOTE_ROTATED)
+        if not has_audio:
+            notes.append(NOTE_SILENT)
+
+    try:
+        validate(probe(dst), cfg)
+    except MediaError:
+        os.remove(dst)                         # never leave an unusable file behind
+        raise
+    return notes
