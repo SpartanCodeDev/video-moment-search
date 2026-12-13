@@ -1,5 +1,7 @@
 # What the evaluation shows
 
+> **Superseded (13 Dec 2026).** These numbers were measured with a door annotation that started each closing about 1 s too early (at the red warning lights, frame 123, instead of the panel motion, frame 152). The clips are being rebuilt with the corrected annotation (closings 7.800–9.400 and 23.800–25.400 s) and calibration + evaluation re-run. This file will be rewritten from the new results.
+
 *Written by the planner. Test numbers are transcribed from the notebook 04 run of 2 Dec 2026 (Tesla T4, frozen settings);
 validation numbers come from `configs/calibration.json` → `val_summary`. Nothing here was re-tuned after seeing the test results.
 Counts: test = 10 positive, 8 wrong-time, 20 absent-sound, 18 absent-action queries; val = 6 / 4 / 10 / 10.*
