@@ -5,6 +5,7 @@ Run in Colab with:  uvicorn app.server:app --port 8000   (notebook 05 does this 
 
 from __future__ import annotations
 
+import csv
 import hashlib
 import os
 import re
@@ -31,6 +32,9 @@ from vms.search import search
 
 CHUNK = 1024 * 1024                                # stream uploads 1 MiB at a time
 SAMPLE_NAME = re.compile(r"^[A-Za-z0-9_.-]+\.mp4$")
+VIDEO_ID = re.compile(r"^[0-9a-f]{16}$")           # ids are the first 16 hex chars of a sha256
+UPLOAD_EXT = re.compile(r"^\.[a-z0-9]{1,5}$")       # keep a harmless file extension (helps ffmpeg)
+DOOR_OPENING = "'door opening' is not supported yet — only 'door closes'."
 DEFAULT_STATIC = Path(__file__).resolve().parent / "static"
 NOT_CALIBRATED = ("'{display}' is not calibrated yet, so results would be unreliable. "
                   "Calibrated: gunshot, dog bark, door closing.")
@@ -63,14 +67,19 @@ def _remove(path: str) -> None:
 
 
 def create_app(cfg: AppConfig, indexer, upload_dir: str, samples_dir: str | None = None,
-               static_dir: str | None = None, warm_up: bool = True, calibrated_only: bool = True) -> FastAPI:
+               static_dir: str | None = None, warm_up: bool = True, calibrated_only: bool = True,
+               manifest_dir: str | None = None) -> FastAPI:
     """Build the app. Models load in a background thread so /api/health answers at once.
 
     calibrated_only (demo safety, T09): refuse queries that use a class without
     calibration, because its scores are unreliable (e.g. "waving" in a video
     without people). This lives only in the web app; evaluation uses vms.search directly.
+    manifest_dir (T18): where events.csv lives, for the sample answer key; by default the
+    "manifest" folder next to samples_dir (data/clips -> data/manifest).
     """
-    jobs = JobManager(indexer)
+    if manifest_dir is None and samples_dir:
+        manifest_dir = os.path.join(os.path.dirname(os.path.abspath(samples_dir)), "manifest")
+    jobs = JobManager(indexer, cfg)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -143,12 +152,38 @@ def create_app(cfg: AppConfig, indexer, upload_dir: str, samples_dir: str | None
             return {"video_id": video_id, "state": "ready"}
         return {"video_id": video_id, "state": jobs.submit(video_id, path)["state"]}
 
+    @app.get("/api/samples/{name}/truth")
+    def sample_truth(name: str):
+        """Ground truth of a sample clip from events.csv, so the user can check the answers."""
+        if sample_path(name) is None:
+            return error(404, "Sample not found.")
+        events_csv = os.path.join(manifest_dir or "", "events.csv")
+        if not manifest_dir or not os.path.isfile(events_csv):
+            return {"available": False}
+        clip_id = name[:-len(".mp4")]
+        with open(events_csv, newline="") as f:
+            rows = [r for r in csv.DictReader(f) if r["clip_id"] == clip_id]
+        if not rows:
+            return {"available": False}
+        interval = lambda r: {"start": float(r["start"]), "end": float(r["end"])}
+        display = lambda label: cfg.classes[label].display if label in cfg.classes else label
+        return {"available": True,
+                "sounds": [{"label": r["label"], "display": display(r["label"]), **interval(r)}
+                           for r in rows if r["kind"] == "sound"],
+                "door_closing": [interval(r) for r in rows if r["label"] == "door_closing"],
+                "door_opening": [interval(r) for r in rows if r["label"] == "door_opening"]}
+
     @app.post("/api/videos")
     async def upload(file: UploadFile = File(...)):
-        if not (file.filename or "").lower().endswith(".mp4"):
-            return error(400, "Please upload an MP4 file.")
+        """Any common video file (T18). The request stays fast: converting happens in the job.
+
+        video_id = first 16 hex chars of the sha256 of the UPLOADED bytes (so an MP4 that
+        needs no conversion keeps the same id as before).
+        """
         os.makedirs(upload_dir, exist_ok=True)
-        tmp = os.path.join(upload_dir, f"tmp_{uuid.uuid4().hex}.mp4")
+        ext = os.path.splitext(file.filename or "")[1].lower()
+        ext = ext if UPLOAD_EXT.match(ext) else ""
+        tmp = os.path.join(upload_dir, f"tmp_{uuid.uuid4().hex}{ext}")
         try:
             digest, size = hashlib.sha256(), 0
             with open(tmp, "wb") as out:
@@ -159,21 +194,34 @@ def create_app(cfg: AppConfig, indexer, upload_dir: str, samples_dir: str | None
                     digest.update(chunk)
                     out.write(chunk)
             try:
-                # ffprobe is a subprocess: run it in a worker thread so other requests are not frozen.
+                # Quick check only (is there a video stream?); ffprobe runs in a worker thread.
                 info = await run_in_threadpool(media.probe, tmp)
-                media.validate(info, cfg)
-            except media.MediaError as exc:
-                return error(400, str(exc))
+            except media.MediaError:
+                info = None
+            if info is None or info.video_codec is None:
+                return error(400, "This file has no video.")
             video_id = digest.hexdigest()[:16]
-            final = os.path.join(upload_dir, f"{video_id}.mp4")
-            if not os.path.exists(final):
-                os.replace(tmp, final)                 # same file uploaded before: keep the old copy
             if jobs.get_index(video_id) is not None:
                 return {"video_id": video_id, "state": "ready"}
-            return {"video_id": video_id, "state": jobs.submit(video_id, final)["state"]}
+            if jobs.is_active(video_id):              # same file already queued/running: never overwrite it
+                return {"video_id": video_id, "state": jobs.status(video_id)["state"]}
+            final = os.path.join(upload_dir, f"{video_id}.mp4")
+            if os.path.exists(final):                 # converted before: just analyse it again
+                return {"video_id": video_id, "state": jobs.submit(video_id, final)["state"]}
+            orig = os.path.join(upload_dir, f"{video_id}_orig{ext}")
+            os.replace(tmp, orig)                     # the job converts orig -> final, then deletes orig
+            return {"video_id": video_id, "state": jobs.submit(video_id, final, source=orig)["state"]}
         finally:
             _remove(tmp)                               # temp file never survives, on any path
             await file.close()
+
+    @app.get("/api/videos/{video_id}/file")
+    def video_file(video_id: str):
+        """The analysed (normalized) MP4 of an upload, so the browser can play converted videos."""
+        path = os.path.join(upload_dir, f"{video_id}.mp4")
+        if not VIDEO_ID.match(video_id) or not os.path.isfile(path):
+            return error(404, "Unknown video.")
+        return FileResponse(path, media_type="video/mp4")
 
     @app.get("/api/videos/{video_id}/status")
     def status(video_id: str):
@@ -192,8 +240,10 @@ def create_app(cfg: AppConfig, indexer, upload_dir: str, samples_dir: str | None
             if st["state"] == "error":
                 return error(409, st["error"] or "Analysis failed.")
             return error(409, "Video is still being analysed.")
+        parsed = parse_query(body.query, cfg)
+        if not parsed.supported and "open" in body.query.lower():
+            return unsupported(DOOR_OPENING)       # e.g. "door opens": say exactly what is missing
         if calibrated_only:
-            parsed = parse_query(body.query, cfg)
             if parsed.supported:
                 for label in (parsed.sound_label, parsed.action_label):
                     if not cfg.classes[label].calibrated:
@@ -202,8 +252,12 @@ def create_app(cfg: AppConfig, indexer, upload_dir: str, samples_dir: str | None
 
     def not_calibrated(label: str) -> dict:
         """A PLAN §8 "unsupported" response explaining that this class is not calibrated."""
+        return unsupported(NOT_CALIBRATED.format(display=cfg.classes[label].display))
+
+    def unsupported(message: str) -> dict:
+        """A PLAN §8 "unsupported" response with our own message."""
         return {"supported": False,
-                "message": NOT_CALIBRATED.format(display=cfg.classes[label].display),
+                "message": message,
                 "example": cfg.example_query,
                 "vocabulary": {"sounds": [cfg.classes[l].display for l in cfg.sound_labels()],
                                "actions": [cfg.classes[l].display for l in cfg.action_labels()]}}
@@ -226,7 +280,7 @@ def create_app_from_env() -> FastAPI:
                       os.path.join(root, "configs", "calibration.json"))
     calibrated_only = os.environ.get("VMS_DEMO_CALIBRATED_ONLY", "1").strip().lower() not in ("0", "false", "no")
     return create_app(cfg, Indexer(cfg, cache_dir=cache_dir), upload_dir, samples_dir,
-                      calibrated_only=calibrated_only)
+                      calibrated_only=calibrated_only, manifest_dir=os.path.join(root, "data", "manifest"))
 
 
 _app: FastAPI | None = None

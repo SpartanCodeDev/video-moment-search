@@ -22,6 +22,12 @@ button:disabled, input:disabled, select:disabled { opacity: 0.55; }
 .chips-label { color: #666; font-size: 0.9rem; }
 .chip { padding: 4px 10px; font-size: 0.85rem; border-radius: 999px; background: #eef2fb; border-color: #c9d4ee; }
 .chip:hover { background: #dfe7fa; }
+.answer-key { margin: 6px 0 0; font-size: 0.9rem; color: #333; }
+.answer-key a { color: #2457c5; }
+.notes-line { margin: -8px 0 12px; }
+.notes { color: #7a4b00; font-size: 0.9rem; }
+#results .result.active { background: #dfe7fa; border-color: #2457c5; font-weight: 600; }
+#results .explain { color: #333; font-style: italic; }
 #results { display: flex; flex-direction: column; gap: 6px; }
 #results .result { text-align: left; font-variant-numeric: tabular-nums; }
 #results .result:hover { background: #eaf0fd; }

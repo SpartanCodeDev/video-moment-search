@@ -7,9 +7,11 @@ two models running at once would only slow each other down (or run out of memory
 
 from __future__ import annotations
 
+import os
 import threading
 from concurrent.futures import Future, ThreadPoolExecutor
 
+from vms import media
 from vms.media import MediaError
 from vms.types import VideoIndex
 
@@ -19,8 +21,9 @@ ACTIVE_STATES = ("queued", "processing", "ready")
 class JobManager:
     """Keeps one status dict per video id and runs indexing jobs one at a time."""
 
-    def __init__(self, indexer):
+    def __init__(self, indexer, cfg=None):
         self.indexer = indexer
+        self.cfg = cfg if cfg is not None else getattr(indexer, "cfg", None)   # needed to convert uploads
         self._executor = ThreadPoolExecutor(max_workers=1)
         self._lock = threading.Lock()          # guards _jobs, _indexes and _futures
         self._jobs: dict[str, dict] = {}
@@ -35,20 +38,37 @@ class JobManager:
 
     # -- public API ----------------------------------------------------------------
 
-    def submit(self, video_id: str, path: str) -> dict:
-        """Queue indexing for a video. Does nothing if it is already queued, running or ready."""
+    def submit(self, video_id: str, path: str, source: str | None = None) -> dict:
+        """Queue indexing for a video. Does nothing if it is already queued, running or ready.
+
+        With `source` (an uploaded original), the job first converts it into `path`
+        (T18): conversion can take minutes, so it never runs inside the upload request.
+        """
         with self._lock:
             job = self._jobs.get(video_id)
             if job is None or job["state"] not in ACTIVE_STATES:
                 self._set(video_id, state="queued", progress=0.0, stage="queued", error=None)
-                self._futures[video_id] = self._executor.submit(self._run, video_id, path)
+                if source is not None:
+                    self._set(video_id, notes=[], converted=False)
+                self._futures[video_id] = self._executor.submit(self._run, video_id, path, source)
         return self.status(video_id)
+
+    def is_active(self, video_id: str) -> bool:
+        """Queued, running or ready (used to avoid overwriting a file a job may be reading)."""
+        with self._lock:
+            job = self._jobs.get(video_id)
+            return job is not None and job["state"] in ACTIVE_STATES
 
     def status(self, video_id: str) -> dict | None:
         """A copy of the job's status dict, or None for an unknown id."""
         with self._lock:
             job = self._jobs.get(video_id)
-            return dict(job) if job is not None else None
+            if job is None:
+                return None
+            copy = dict(job)
+            if "notes" in copy:
+                copy["notes"] = list(copy["notes"])
+            return copy
 
     def get_index(self, video_id: str) -> VideoIndex | None:
         """The finished index: from memory, else from the disk cache (which marks the video ready)."""
@@ -73,11 +93,38 @@ class JobManager:
 
     # -- worker --------------------------------------------------------------------
 
-    def _run(self, video_id: str, path: str) -> None:
+    def _convert(self, video_id: str, path: str, source: str) -> bool:
+        """First stage of an upload job: make `path` an MP4 we can analyse. False on failure."""
+        with self._lock:
+            self._set(video_id, state="processing", stage="converting", progress=0.0)
+        try:
+            notes = media.normalize_video(source, path, self.cfg)
+        except MediaError as exc:              # message is already user-friendly
+            with self._lock:
+                self._set(video_id, state="error", error=str(exc))
+            return False
+        except Exception as exc:
+            with self._lock:
+                self._set(video_id, state="error", error=f"Analysis failed: {exc}")
+            return False
+        finally:
+            if os.path.exists(source):         # the original is not needed any more
+                os.remove(source)
+        with self._lock:
+            self._set(video_id, notes=notes, converted=bool(notes), progress=0.05)
+        return True
+
+    def _run(self, video_id: str, path: str, source: str | None = None) -> None:
         """Runs in the worker thread. Never raises: errors become state 'error'."""
+        start = 0.0
+        if source is not None:
+            if not self._convert(video_id, path, source):
+                return
+            start = 0.05                       # indexing progress is scaled into 0.05 .. 1
+
         def progress(fraction: float, stage: str) -> None:
             with self._lock:
-                self._set(video_id, progress=float(fraction), stage=stage)
+                self._set(video_id, progress=start + (1 - start) * float(fraction), stage=stage)
 
         with self._lock:
             self._set(video_id, state="processing", stage="starting")
