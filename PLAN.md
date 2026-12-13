@@ -321,8 +321,10 @@ Notebooks 02–05 run `scripts/prepare_data.py all` first if `data/clips/` is mi
 | T05 | Calibration (val) + notebook 03 | T01–T03 | Wed 19:30 (moved before T04) | ✅ done; re-run notebook 03 after T07 |
 | T07 | Signal fixes: silence trimming/gate, motion gate (PLAN §4.5) | T05 | Wed 22:35 | ✅ approved |
 | T06 | Evaluation (test) + results + notebook 04 | T05, T07 | Wed 23:30 | ✅ approved; notebook 04 next |
-| T08 | Demo interface: 3-tab page (Try it / How it works / Results), timeline, side-by-side methods, one-click start | T04, T06, T07 | — | shelved (no time before the demo) |
-| T09 | Demo-day fixes: calibrated-only queries, tunnel watchdog, sample indexing without re-upload, non-blocking probe, example chips | T04 | Wed 9 Dec 23:30 | next |
+| T08 | Demo interface: 3-tab page (Try it / How it works / Results), timeline, side-by-side methods, one-click start | T04, T06, T07 | — | shelved; timeline part moved to T19 |
+| T09 | Demo-day fixes: calibrated-only queries, tunnel watchdog, sample indexing without re-upload, non-blocking probe, example chips | T04 | Wed 9 Dec 23:30 | ✅ done (fallback branch demo-t09) |
+| T18 | Own videos (convert any format, trim to 60 s, silent track), answer key for samples, auto-jump, clearer messages | T09 | — | next |
+| T19 | Timeline under the video (scores, events, thresholds, answer key, playhead) — replaces T08's timeline | T18 | — | todo |
 | — | Fixes, buffer, demo rehearsal | all | Thu 10 Dec morning | — |
 
 **User manual steps:** M1 create repo (now) · M2 run notebook 01, confirm door frames, send numbers to planner (after T01) ·
