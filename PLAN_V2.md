@@ -53,10 +53,11 @@ Order: T10 → T11 → T12 → T13 → T14 → **T20** → T15 → T16 (→ T17)
 Each experiment is evaluated with both methods (overlap, baseline) and refinement on/off, so every comparison stays fair.
 
 ## 4. Data v2 (T11)
-- Door ground truth (unchanged): closings 7.800–10.367 and 23.800–26.367 s.
-- **Boundary clips** (one sound each), onsets relative to the closing ends E1 = 10.367, E2 = 26.367:
-  - test (`bark_B`, `gun_B`): `bnd_late_10.0` (10.0), `bnd_late_25.6` (25.6), `bnd_end` (E2 − 0.25), `bnd_after_0.25` (E2 + 0.25), `bnd_after_0.5` (E2 + 0.5), `bnd_after_1.0` (E2 + 1.0) → 12 clips
-  - val (`bark_A`, `gun_A`): `bnd_late_25.8` (25.8), `bnd_end` (E2 − 0.15), `bnd_after_0.35` (E2 + 0.35), `bnd_after_0.75` (E2 + 0.75) → 8 clips
+- Door ground truth (**corrected 13 Dec**, see PLAN.md §9.2): closings 7.800–9.400 and 23.800–25.400 s; openings 4.267–6.400 and 20.267–22.400 s.
+- **Boundary clips** (one sound each). Onsets are computed from the closing ends E1, E2 read from the door ground truth (E1 = 9.400, E2 = 25.400 today),
+  and clip suffixes are relative, so they stay correct if the annotation changes:
+  - test (`bark_B`, `gun_B`): `bnd_late1` (E1 − 0.4), `bnd_late2` (E2 − 0.7), `bnd_end` (E2 − 0.25), `bnd_after_0.25` (E2 + 0.25), `bnd_after_0.5` (E2 + 0.5), `bnd_after_1.0` (E2 + 1.0) → 12 clips
+  - val (`bark_A`, `gun_A`): `bnd_late2` (E2 − 0.6), `bnd_end` (E2 − 0.15), `bnd_after_0.35` (E2 + 0.35), `bnd_after_0.75` (E2 + 0.75) → 8 clips
 - **Noisy copies:** every v1 clip (29) + `_noisy`, deterministic pink noise (seed 0) at −40 dBFS RMS added to the whole audio track; ground truth copied from the clean clip.
 - Totals: val 10 + 8 + 10 = 28 clips; test 19 + 12 + 19 = 50 clips. Queries generated with the v1 rules (PLAN §9.5).
 

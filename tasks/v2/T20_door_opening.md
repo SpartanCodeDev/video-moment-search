@@ -4,7 +4,7 @@
 
 ## Why
 Users ask "Find the gunshot when the door opens". The scope vocabulary only has *door closing*, so the app refuses.
-We already have the door-opening times from the annotation (5.233–7.367 s and 21.233–23.367 s, stored as `aux` rows), so we can add it properly:
+We already have the door-opening times from the annotation (4.267–6.400 s and 20.267–22.400 s after the 13 Dec correction, stored as `aux` rows), so we can add it properly:
 new clips with sounds during the opening, a calibrated threshold, and evaluation — like every other class.
 
 ## Switch (planner adds to `configs/config.yaml` on v2; default = v1 behaviour)
@@ -25,7 +25,8 @@ as a class prompt (remove it from the sinks). Add the switch to **`video_hash`**
 
 ## Data (`vms/data_prep.py`, `prepare_data.py v2`)
 - New clips (variant `opening`), onsets inside the opening intervals:
-  test (`gun_B`, `bark_B`): `open_6.0` (6.0), `open_22.0` (22.0) → 4 clips · val (`gun_A`, `bark_A`): `open_6.3` (6.3), `open_22.3` (22.3) → 4 clips.
+  test (`gun_B`, `bark_B`): `open1` (opening-1 start + 0.7 ≈ 5.0), `open2` (opening-2 start + 0.7 ≈ 21.0) → 4 clips ·
+  val (`gun_A`, `bark_A`): `open1` (opening-1 start + 1.1 ≈ 5.4), `open2` (opening-2 start + 1.1 ≈ 21.4) → 4 clips. Onsets computed from the GT, like T11.
 - In the v2 `events.csv`, door-opening rows become `kind = action`, `label = door_opening` (ids `gt-open-k` unchanged).
 - Extra queries for **every** clip with a sound: `L` + `door_opening` → `positive` if a GT sound overlaps a GT opening, else `wrong_time`.
   (These are new rows; the v1 and earlier v2 queries are unchanged.) The silent door clip gets `gunshot` + `door_opening` → `absent_sound`.
