@@ -139,12 +139,12 @@ def free_scores(index: VideoIndex, query_text: str, kind: str, encoder, cfg: App
         allowed = np.asarray(index.audio_db) >= cfg.silence_floor_db
         prob = np.where(allowed, prob, 0.0)
 
-    z = np.zeros(len(cos))
-    if allowed.any():                                   # robust z-score: median and MAD of the gated-in windows
-        ref = cos[allowed]
-        median = np.median(ref)
-        mad = np.median(np.abs(ref - median))
-        z = np.where(allowed, (cos - median) / (1.4826 * mad + 1e-6), 0.0)
+    # Robust z-score against the WHOLE video (median and MAD of all windows): a moment must stand out
+    # from the rest of this video. Using only the gated-in windows would compare a lone sound on a
+    # silent track with itself (no contrast at all). Gated-out windows get z = 0.
+    median = np.median(cos)
+    mad = np.median(np.abs(cos - median))
+    z = np.where(allowed, (cos - median) / (1.4826 * mad + 1e-6), 0.0)
     return {"prob": prob, "z": z, "cos": cos}
 
 
