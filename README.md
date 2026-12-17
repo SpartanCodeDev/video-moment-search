@@ -41,4 +41,4 @@ Details and limits: [results/FINDINGS.md](results/FINDINGS.md).
 The demo notebook builds everything it needs (clips and the demo documentary) on its own. Your own videos work too:
 any format, up to 60 s (longer videos are trimmed), converted automatically.
 
-Design and decisions: [PLAN.md](PLAN.md). Data sources and licenses: [ATTRIBUTION.md](ATTRIBUTION.md).
+Viva guide (simple explanations, numbers, Q&A): [docs/Video_Moment_Search_Viva_Guide.pdf](docs/Video_Moment_Search_Viva_Guide.pdf). Design and decisions: [PLAN.md](PLAN.md). Data sources and licenses: [ATTRIBUTION.md](ATTRIBUTION.md).
