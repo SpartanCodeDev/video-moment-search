@@ -94,13 +94,17 @@ classes:
 
 # Free-text search (T21): any description, ranked. Not used by calibration or evaluation.
 free_text:
-  p_min: 0.5            # a window is a candidate if its softmax probability vs. the background prompts is >= this
-  z_min: 2.0            # ... and its robust z-score within this video is >= this
-  strong_p: 0.75        # "strong" result: confidence >= strong_p and peak z >= strong_z
-  strong_z: 3.0
+  # Chosen 18 Dec on the demo video (the validation clips could not tell the rules apart: every rule found
+  # 10/10 and made 0 false alarms there). The test clips were not used. See results/FINDINGS.md.
+  require_top1: true    # a window matches only if the query describes it better than every vocabulary word below
+  p_min: 0.3            # ... and its softmax probability against those words is >= this
+  z_min: null           # no "stands out from the rest of the video" test: it rejected long scenes (a 20-s jet take-off)
+  similar_text: 0.85    # vocabulary words this close to the query (text-embedding cosine) are dropped: they ARE the query
+  strong_p: 0.75        # "strong" result: confidence >= strong_p
+  strong_z: null
   max_results: 10
-  sound_background: ["silence", "people talking", "music", "background noise", "wind blowing", "traffic", "a crowd of people"]
-  picture_background: ["a still scene where nothing happens", "people talking", "an empty room", "a landscape", "text on a screen"]
+  sound_background: ["silence", "people talking", "music", "background noise", "wind blowing", "traffic", "a crowd of people", "a dog barking", "a cat meowing", "a bird singing", "a rooster crowing", "a cow mooing", "a baby crying", "people laughing", "people clapping", "a man shouting", "footsteps", "a door slamming", "knocking on a door", "glass breaking", "a gunshot", "an explosion", "fireworks", "thunder", "rain", "ocean waves", "running water", "a car engine", "a car horn", "a siren", "a train", "a helicopter", "an airplane", "a motorcycle", "church bells", "a phone ringing", "a clock ticking", "typing on a keyboard", "a whistle", "drums", "a guitar", "a piano", "an alarm", "a vacuum cleaner", "a chainsaw", "hammering", "a crowd cheering"]
+  picture_background: ["a still scene where nothing happens", "people talking", "an empty room", "a landscape", "text on a screen", "a person walking", "a car on a road", "a train", "an airplane", "a bird", "a dog", "a cat", "a chicken", "a building", "a church", "the sky", "the sea", "a crowd of people", "a door", "a city street", "a forest", "a person's face", "a kitchen"]
 
 # Used only by notebook 03 diagnostics (PLAN.md §15 item 6 and the scope's "swinging door" concern).
 diagnostics:

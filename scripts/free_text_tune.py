@@ -39,14 +39,14 @@ PICTURE_VOCAB = ["a still scene where nothing happens", "people talking", "an em
 
 def variants(base: dict):
     for vocab, top1, p_min, z_min, similar in itertools.product(
-            ("small", "broad"), (False, True), (0.0, 0.3, 0.5), (0.0, 1.0, 2.0, 3.0), (0.85,)):
+            ("small", "broad"), (False, True), (0.0, 0.3, 0.5), (None, 1.0, 2.0, 3.0), (0.85,)):
         if vocab == "small" and top1:
             continue
         free = copy.deepcopy(base)
         if vocab == "broad":
             free["sound_background"], free["picture_background"] = SOUND_VOCAB, PICTURE_VOCAB
         free.update(require_top1=top1, p_min=p_min, z_min=z_min, similar_text=similar)
-        yield f"{vocab:5s} top1 {'y' if top1 else 'n'} p {p_min:.1f} z {z_min:.1f} sim {similar:.1f}", free
+        yield f"{vocab:5s} top1 {'y' if top1 else 'n'} p {p_min:.1f} z {'off' if z_min is None else f'{z_min:.1f}'} sim {similar:.1f}", free
 
 
 def main(cache_dir: str = "/content/vms_cache") -> None:

@@ -140,7 +140,8 @@ def test_free_scores_matching_window_stands_out(cfg):
     k = index.grid.index(4.0)
     assert s["prob"][k] > 0.5 and s["z"][k] > 2.0 and s["cos"][k] == pytest.approx(1.0, abs=1e-5)
     others = np.delete(np.arange(len(index.grid)), k)
-    assert s["prob"][others].max() < 0.5 and s["z"][others].max() < 2.0
+    assert s["prob"][others].max() < 0.5
+    assert s["top1"][k] and not s["top1"][others].any()   # only the matching window beats every vocabulary word
     assert len(s["prob"]) == len(s["z"]) == len(s["cos"]) == len(index.grid)
 
 
@@ -227,7 +228,7 @@ def test_search_sound(cfg):
         assert res["strength"] == "strong" and res["confidence"] > 0.9 and res["action"] is None and res["overlap"] is None
         assert res["sound"]["label"] == "fighter jet engine" and res["sound"]["start"] == res["start"]
     lane = r["timeline"]["sound"]
-    assert (lane["label"], lane["display"], lane["kind"], lane["threshold"]) == ("fighter jet engine", "fighter jet engine", "sound", 0.5)
+    assert (lane["label"], lane["display"], lane["kind"], lane["threshold"]) == ("fighter jet engine", "fighter jet engine", "sound", 0.3)
     assert len(lane["scores"]) == len(r["timeline"]["grid"]) == 41 and len(lane["events"]) == 2
     assert "action" not in r["timeline"] and r["timeline"]["duration"] == 10.0
     assert max(lane["scores"]) == lane["scores"][12] and lane["scores"][12] == round(lane["scores"][12], 4)

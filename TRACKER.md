@@ -1,30 +1,28 @@
 # Project tracker (planner-owned)
 
-The planner updates this file every time the user reports back. It is the one place that says **who does what next**.
-Writer and reviewer: read it, never edit it. Last update: **17 Dec 2026, 23:50 PKT**.
+Last update: **18 Dec 2026, 01:00 PKT**. Since 18 Dec the planner chat does all roles itself
+(plan, write, review, run the Colab notebooks, check the outputs). Delivery: 18 Dec, about 11:20 PKT.
 
-## How tracking works
-- The **writer** pushes commits prefixed with the card ID → the planner sees them in `git log`.
-- The **reviewer** never pushes → the user pastes the reviewer's **VERDICT line** (and BLOCKING items, if any) into the planner chat.
-- The **user** pastes Colab outputs the cards ask for into the planner chat.
-
-## Track A — `main` (the app people use)
-| Item | Writer | Reviewer | User (Colab) | Next action |
-|---|---|---|---|---|
-| T18 own videos, answer key, auto-jump, messages | ✅ pushed `ba60856`; planner check 17 Dec: all 185 tests pass | pre-check done (5 points, all accepted); **full review pending** | after approval: 4 checks in notebook 05 | Reviewer: `Review T18.` |
-| T19 timeline under the video | not started | — | after approval: screenshot of both doc clips | Writer: `Do T19.` (can start now) |
-| DATA FIX door annotation f123 → **f152** | — (planner did it; 17 Dec: checked that all 29 clips keep the right answer type, val 30 / test 56 queries) | — | **re-run notebooks 01 → 03 → 04** in a fresh runtime — not done yet | User: notebook 01 now |
-| New calibration (`configs/calibration.json`) | — | — | notebook 03 → send JSON | Planner commits |
-| New results + FINDINGS + viva guide | — | — | notebook 04 → send screenshots / zip | Planner rewrites FINDINGS + PDF |
-
-## Track B — `v2` (improvements, separate branch)
-| Card | Status |
+## Done
+| Item | Commit / evidence |
 |---|---|
-| T10 setup + split cache | pushed `9d60e26` (10 Dec) — **review verdict unknown** (paste it when you have it) |
-| T11 data v2 | waiting (updated for the corrected door times) |
-| T12 contrast prompts · T13 hysteresis · T14 AST · T20 door opening | waiting |
-| T15 calibrate experiments · T16 evaluate experiments · T17 pilot (optional) | waiting |
-Order: Track A first (app + corrected results); then Track B from T11.
+| T18 own videos (any format, converted), answer key, auto-jump, clear messages | `ba60856` + planner fix `1f84a4d` (no video cut by a short audio track) |
+| T19 timeline under the video (score lanes, thresholds, events, answer key, playhead, click to seek) | `7b3ba33` |
+| Door annotation fix f123 → f152, clips rebuilt, calibration re-frozen (notebook 03, 17 Dec) | `4ea2043`, `277ded9` |
+| Test evaluation re-run (notebook 04, 18 Dec) → `results/FINDINGS.md` | this update |
+| T21 free-text search (type any sound / picture; ranked moments; sound/picture/both) | `885fd6c` + planner fix `a3cc259` |
+| Demo documentary (~54 s, real Commons scenes: bells, subway doors, rooster, F-16) | `scripts/make_demo_video.py` |
+
+## In progress
+| Item | Status |
+|---|---|
+| Free-text decision rule | val clips do not separate the rules (all 10/10, 0 false alarms); diagnosing on the demo video |
+| Free-text check on test clips + demo → FINDINGS | after the rule is fixed |
+| Viva guide PDF with corrected numbers and free-text search | after FINDINGS |
+| Final demo run (notebook 05) in Colab | last step |
+
+## Track B — `v2` branch (improvement plan, not for this delivery)
+T10–T17, T20 stay as planned work ("future work" in the viva).
 
 ## Fallback branches
 `demo-v1` (2 Dec app) · `demo-t09` (app before T18).

@@ -158,7 +158,9 @@ def _events(scores: dict, label: str, index: VideoIndex, cfg: AppConfig) -> list
     """(event, peak z) for each maximal run of active bins; bins and ids exactly as vms.events.scores_to_events."""
     free = cfg.free_text
     prob, z = scores["prob"], scores["z"]
-    active = (prob >= free["p_min"]) & (z >= free["z_min"])
+    active = prob >= free["p_min"]
+    if free.get("z_min") is not None:                   # optional: must stand out from the rest of this video
+        active &= z >= free["z_min"]
     if free.get("require_top1"):
         active &= scores["top1"]
     out = []
@@ -175,7 +177,8 @@ def _events(scores: dict, label: str, index: VideoIndex, cfg: AppConfig) -> list
 
 def _strength(confidence: float, peak_z: float, cfg: AppConfig) -> str:
     free = cfg.free_text
-    return "strong" if confidence >= free["strong_p"] and peak_z >= free["strong_z"] else "likely"
+    z_ok = free.get("strong_z") is None or peak_z >= free["strong_z"]
+    return "strong" if confidence >= free["strong_p"] and z_ok else "likely"
 
 
 def _best_guesses(prob: np.ndarray, index: VideoIndex) -> list[dict]:
