@@ -65,7 +65,8 @@ everyday sound descriptions** (23 for pictures) and its probability against them
 (every rule: 10/10 found, 0/10 false alarms), so the rule was chosen on the demo documentary — a development video.
 A first rule that also required the moment to "stand out" from the rest of the video (z-score ≥ 2) failed there:
 it rejected long scenes (the 20-s jet take-off is a third of the video) and let "a baby crying" fire on the rooster.
-**The test clips were not used for the choice.** Run 18 Dec, `scripts/free_text_check.py` (notebook 04):
+**The test clips were not used for the choice.** Run 18 Dec, `scripts/free_text_check.py` (notebook 04; re-run in
+notebook 05 after adding "join moments less than 1 s apart" — same numbers):
 
 | Check | Found at rank 1 | No confident result when absent |
 |---|---|---|
@@ -74,7 +75,7 @@ it rejected long scenes (the 20-s jet take-off is a third of the video) and let 
 
 The 2 test false alarms are "a gunshot" marked *likely* (not *strong*) for 0.25 s right after a real dog bark
 (9.38–9.62 s and 25.38–25.62 s). Demo answers: *church bells* → 0.0 s, *a rooster crowing* → 31.6 s,
-*jet engine* → 44.9 s, picture *an airplane* → 48.4 s, *a subway train* → 14.9 s; *a dog barking*, *a baby crying*,
+*jet engine* → one moment 38.1–51.9 s, picture *an airplane* → 48.4 s, *a subway train* → 14.9 s; *a dog barking*, *a baby crying*,
 *a gunshot* → nothing.
 
 ## Limits (say these in the viva)
