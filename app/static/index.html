@@ -9,7 +9,7 @@
 <body>
   <main>
     <h1>Video Moment Search</h1>
-    <p class="help">Upload a video (MP4, MOV, WebM, …; up to 100 MiB — longer than 60 s is trimmed), wait for the analysis, then ask for a sound during an action.</p>
+    <p class="help">Upload a video (MP4, MOV, WebM, …; up to 100 MiB — longer than 60 s is trimmed), wait for the analysis, then type what you are looking for (a sound, a picture, or both).</p>
     <p id="vocab" class="hint"></p>
 
     <section class="pickers">
@@ -39,19 +39,26 @@
     </section>
 
     <section class="search">
-      <input id="query" type="text" aria-label="Query" disabled>
-      <select id="method" aria-label="Method" disabled>
-        <option value="overlap">Overlap (main)</option>
-        <option value="baseline">Baseline</option>
+      <input id="query" type="text" aria-label="Query" disabled
+             placeholder="e.g. fighter jet engine · a dog barking · gunshot while the door closes">
+      <select id="mode" aria-label="What are you looking for" disabled>
+        <option value="auto">Auto</option>
+        <option value="sound">Sound</option>
+        <option value="picture">Picture</option>
+      </select>
+      <select id="method" aria-label="Method for known classes" disabled>
+        <option value="overlap">Known classes: overlap rule</option>
+        <option value="baseline">Known classes: baseline</option>
       </select>
       <button id="search-button" type="button" disabled>Search</button>
     </section>
 
     <section class="chips" aria-label="Example queries">
       <span class="chips-label">Try:</span>
+      <button type="button" class="chip">a dog barking</button>
+      <button type="button" class="chip">a gunshot</button>
       <button type="button" class="chip">Find the gunshot sound while the door closes</button>
-      <button type="button" class="chip">Find the dog bark while the door closes</button>
-      <button type="button" class="chip">Find the gunshot when the door closes</button>
+      <button type="button" class="chip">a door closing</button>
     </section>
 
     <section id="results" aria-live="polite"></section>

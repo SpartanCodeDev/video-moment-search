@@ -16,6 +16,16 @@ CALIBRATION_TOP_KEYS = ("clap_padding", "action_score_mode", "refine_sound_bound
 FLOAT_TOP_KEYS = ("baseline_threshold", "motion_gate", "silence_floor_db")
 
 
+# Used when config.yaml has no free_text section (e.g. an older config file).
+DEFAULT_FREE_TEXT = {
+    "p_min": 0.5, "z_min": 2.0, "strong_p": 0.75, "strong_z": 3.0, "max_results": 10,
+    "sound_background": ["silence", "people talking", "music", "background noise",
+                         "wind blowing", "traffic", "a crowd of people"],
+    "picture_background": ["a still scene where nothing happens", "people talking", "an empty room",
+                           "a landscape", "text on a screen"],
+}
+
+
 @dataclass
 class ClassConfig:
     """One vocabulary class (a sound or an action)."""
@@ -59,6 +69,7 @@ class AppConfig:
     example_query: str
     classes: dict[str, ClassConfig]
     diagnostics: dict
+    free_text: dict             # free-text search settings (T21), see configs/config.yaml
 
     def sound_labels(self) -> list[str]:
         """Sound class labels in config order."""
@@ -108,6 +119,7 @@ def load_config(config_path: str = "configs/config.yaml",
         example_query=y["example_query"],
         classes={label: _class_from_yaml(label, d) for label, d in y["classes"].items()},
         diagnostics=y.get("diagnostics", {}) or {},
+        free_text=dict(y.get("free_text") or DEFAULT_FREE_TEXT),
     )
     if calibration_path and os.path.exists(calibration_path):
         with open(calibration_path) as f:

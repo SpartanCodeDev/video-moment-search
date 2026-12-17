@@ -12,8 +12,8 @@ video { width: 100%; max-height: 420px; background: #000; border-radius: 6px; }
 .status { display: flex; align-items: center; gap: 12px; margin: 10px 0 14px; min-height: 1.5em; }
 #status.error { color: #b00020; font-weight: 600; }
 progress { flex: 1; max-width: 300px; }
-.search { display: flex; gap: 8px; margin-bottom: 14px; }
-#query { flex: 1; padding: 8px 10px; font-size: 1rem; border: 1px solid #b8bfcc; border-radius: 4px; }
+.search { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+#query { flex: 1 1 260px; padding: 8px 10px; font-size: 1rem; border: 1px solid #b8bfcc; border-radius: 4px; }
 button, select { padding: 8px 12px; font-size: 0.95rem; border-radius: 4px; border: 1px solid #b8bfcc; background: #fff; }
 button:not(:disabled) { cursor: pointer; }
 #search-button:not(:disabled) { background: #2457c5; color: #fff; border-color: #2457c5; }
@@ -36,3 +36,5 @@ button:disabled, input:disabled, select:disabled { opacity: 0.55; }
 .timeline-box { margin: 8px 0 4px; }
 #timeline { display: block; width: 100%; height: 180px; background: #fff; border: 1px solid #dde1e8; border-radius: 6px; cursor: pointer; }
 .legend { margin: 4px 0 0; color: #6b7280; font-size: 0.8rem; }
+.stepper { display: flex; gap: 8px; align-items: center; }
+#results .result.weak { color: #555; font-style: italic; }

@@ -13,34 +13,59 @@ CONFIG = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))
 DURATION = 5.0
 
 
+DIM = 4
+
+
+def _unit(rows):
+    rows = np.asarray(rows, dtype=np.float32)
+    return rows / np.linalg.norm(rows, axis=1, keepdims=True)
+
+
 class FakeClap:
+    """Embeds window i as a predictable unit vector, so every class gets a different, predictable score."""
+
+    logit_scale = 14.3
+
     def __init__(self):
         self.calls = 0
 
-    def score_windows(self, windows, texts, progress=None):
+    def embed_windows(self, windows, progress=None):
         self.calls += 1
         n = len(windows)
-        # column j = j/10 + row/1000, so every class gets a different, predictable score
-        m = np.arange(len(texts))[None, :] / 10 + np.arange(n)[:, None] / 1000
         if progress:
             progress(n // 2, n)
             progress(n, n)
-        return m.astype(np.float32)
+        return _unit([[1.0, i / 100, 0.0, 0.0] for i in range(n)])
+
+    def embed_text(self, texts):
+        return _unit([[1.0, j / 10, 0.0, 0.0] for j in range(len(texts))])
+
+    def score_windows(self, windows, texts, progress=None):
+        return self.embed_windows(windows, progress) @ self.embed_text(texts).T
 
 
 class FakeXClip:
+    logit_scale = 100.0
+
     def __init__(self):
         self.calls = 0
         self.frames_per_clip = set()
 
-    def score_windows(self, clips, texts, progress=None):
+    def score_and_embed(self, clips, texts, progress=None):
         self.calls += 1
         self.frames_per_clip.update(len(c) for c in clips)
         n = len(clips)
         cos = np.tile(np.arange(len(texts), dtype=np.float32) / 10, (n, 1))
         if progress:
             progress(n, n)
-        return cos, cos * 100
+        return cos, cos * 100, _unit([[0.0, 1.0, i / 100, 0.0] for i in range(n)])
+
+    def score_windows(self, clips, texts, progress=None):
+        cos, logits, _ = self.score_and_embed(clips, texts, progress)
+        return cos, logits
+
+    def embed_text(self, texts):
+        return _unit([[0.0, 1.0, j / 10, 0.0] for j in range(len(texts))])
 
 
 @pytest.fixture
@@ -80,8 +105,11 @@ def test_index_has_all_classes(cfg, fake_media, tmp_path):
     assert set(idx.timings) == {"decode_s", "clap_s", "xclip_s", "total_s"}
     assert len(idx.env_db) == 500 and np.argmax(idx.env_db) == 200
     assert ix.xclip.frames_per_clip == {8}
-    # dog_bark prompts are sound texts 0,1 -> mean column 0.05 at row 0
-    assert idx.raw_scores["dog_bark"][0] == pytest.approx(0.05)
+    # dog_bark prompts are sound texts 0,1 -> the mean of window 0's cosines with those two texts
+    clap = FakeClap()
+    expected = (clap.embed_windows([None] * 21)[0] @ clap.embed_text(["a", "b"]).T).mean()
+    assert idx.raw_scores["dog_bark"][0] == pytest.approx(float(expected), abs=1e-6)
+    assert idx.audio_emb.shape == (21, DIM) and idx.video_emb.shape == (21, DIM)
 
 
 def test_cache_written_and_reused(cfg, fake_media, tmp_path):
@@ -156,9 +184,9 @@ class SpyClap(FakeClap):
         super().__init__()
         self.lengths = []
 
-    def score_windows(self, windows, texts, progress=None):
+    def embed_windows(self, windows, progress=None):
         self.lengths = [len(w) for w in windows]
-        return super().score_windows(windows, texts, progress)
+        return super().embed_windows(windows, progress)
 
 
 def test_clap_gets_trimmed_windows_and_gates_are_stored(cfg, fake_media, tmp_path):
@@ -198,3 +226,56 @@ def test_old_cache_without_gates_loads(cfg, fake_media, tmp_path):
     json.dump(data, open(path, "w"))
     old = ix.load_cached(idx.video_id)
     assert old.audio_db == [] and old.motion == []
+
+
+# --- T21: embeddings next to the JSON cache -----------------------------------------
+
+def test_embeddings_saved_and_reloaded(cfg, fake_media, tmp_path):
+    import json
+    ix = _indexer(cfg, tmp_path)
+    first = ix.index_video(fake_media)
+    audio_path, video_path = ix.embedding_paths(first.video_id)
+    json_path = ix.cache_path(first.video_id)
+    assert audio_path == json_path[:-len(".json")] + ".audio.npy"
+    assert video_path == json_path[:-len(".json")] + ".video.npy"
+    assert os.path.exists(audio_path) and os.path.exists(video_path)
+    assert sorted(f for f in os.listdir(ix.cache_dir) if f.endswith(".tmp")) == []
+    assert np.load(audio_path).dtype == np.float16
+    again = Indexer(cfg, cache_dir=ix.cache_dir, device="cpu").load_cached(first.video_id)   # no models needed
+    assert again.audio_emb.dtype == np.float32 and again.video_emb.dtype == np.float32
+    assert np.allclose(again.audio_emb, first.audio_emb, atol=1e-3)
+    assert np.allclose(again.video_emb, first.video_emb, atol=1e-3)
+    assert again == first                                      # embeddings do not take part in ==
+    data = json.load(open(json_path))
+    assert "audio_emb" not in data and "video_emb" not in data and "audio_emb" not in first.to_dict()
+
+
+@pytest.mark.parametrize("which", [0, 1])
+def test_cache_without_npy_files_is_ignored(cfg, fake_media, tmp_path, which):
+    ix = _indexer(cfg, tmp_path)
+    idx = ix.index_video(fake_media)
+    os.remove(ix.embedding_paths(idx.video_id)[which])
+    assert ix.load_cached(idx.video_id) is None
+    ix.index_video(fake_media)                                 # analysed again, files written again
+    assert ix.clap.calls == 2 and all(os.path.exists(p) for p in ix.embedding_paths(idx.video_id))
+
+
+def test_text_encoders_are_the_scorers(cfg, tmp_path):
+    ix = _indexer(cfg, tmp_path)
+    enc = ix.text_encoders()
+    assert enc.clap is ix.clap and enc.xclip is ix.xclip
+
+
+def test_index_version_is_part_of_the_hash(cfg, tmp_path, monkeypatch):
+    import hashlib
+    import json
+    ix = Indexer(cfg, cache_dir=str(tmp_path))
+    real = hashlib.sha256
+    seen = {}
+
+    def spy(data=b""):
+        seen["key"] = json.loads(data)
+        return real(data)
+    monkeypatch.setattr(hashlib, "sha256", spy)
+    ix.config_hash()
+    assert seen["key"]["index_version"] == 2

@@ -25,6 +25,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from vms import media
 from vms.config import AppConfig, load_config
+from vms.free_search import EMPTY_MESSAGE, OLD_INDEX_MESSAGE, free_search, parse_free_query
 from vms.indexer import video_id_for
 from vms.jobs import JobManager
 from vms.query import parse_query
@@ -34,15 +35,13 @@ CHUNK = 1024 * 1024                                # stream uploads 1 MiB at a t
 SAMPLE_NAME = re.compile(r"^[A-Za-z0-9_.-]+\.mp4$")
 VIDEO_ID = re.compile(r"^[0-9a-f]{16}$")           # ids are the first 16 hex chars of a sha256
 UPLOAD_EXT = re.compile(r"^\.[a-z0-9]{1,5}$")       # keep a harmless file extension (helps ffmpeg)
-DOOR_OPENING = "'door opening' is not supported yet — only 'door closes'."
 DEFAULT_STATIC = Path(__file__).resolve().parent / "static"
-NOT_CALIBRATED = ("'{display}' is not calibrated yet, so results would be unreliable. "
-                  "Calibrated: gunshot, dog bark, door closing.")
 
 
 class SearchBody(BaseModel):
     query: str
     method: Literal["overlap", "baseline"] = "overlap"
+    mode: Literal["auto", "sound", "picture"] = "auto"     # free-text search: what kind of thing is typed
 
 
 def error(status: int, message: str) -> JSONResponse:
@@ -71,9 +70,10 @@ def create_app(cfg: AppConfig, indexer, upload_dir: str, samples_dir: str | None
                manifest_dir: str | None = None) -> FastAPI:
     """Build the app. Models load in a background thread so /api/health answers at once.
 
-    calibrated_only (demo safety, T09): refuse queries that use a class without
-    calibration, because its scores are unreliable (e.g. "waving" in a video
-    without people). This lives only in the web app; evaluation uses vms.search directly.
+    calibrated_only (demo safety, T09): the fixed-vocabulary search (vms.search) is used only
+    when both classes of the query are calibrated; every other query is a free-text search (T21).
+    With False, any query that fits the fixed vocabulary uses the fixed-vocabulary search.
+    This lives only in the web app; evaluation uses vms.search directly.
     manifest_dir (T18): where events.csv lives, for the sample answer key; by default the
     "manifest" folder next to samples_dir (data/clips -> data/manifest).
     """
@@ -241,18 +241,19 @@ def create_app(cfg: AppConfig, indexer, upload_dir: str, samples_dir: str | None
                 return error(409, st["error"] or "Analysis failed.")
             return error(409, "Video is still being analysed.")
         parsed = parse_query(body.query, cfg)
-        if not parsed.supported and "open" in body.query.lower():
-            return unsupported(DOOR_OPENING)       # e.g. "door opens": say exactly what is missing
-        if calibrated_only:
-            if parsed.supported:
-                for label in (parsed.sound_label, parsed.action_label):
-                    if not cfg.classes[label].calibrated:
-                        return not_calibrated(label)
-        return search(index, body.query, cfg, body.method)
-
-    def not_calibrated(label: str) -> dict:
-        """A PLAN §8 "unsupported" response explaining that this class is not calibrated."""
-        return unsupported(NOT_CALIBRATED.format(display=cfg.classes[label].display))
+        if parsed.supported and (not calibrated_only or all(
+                cfg.classes[l].calibrated for l in (parsed.sound_label, parsed.action_label))):
+            # Known classes: the calibrated search, exactly as before (plus the "mode" tag).
+            return {**search(index, body.query, cfg, body.method), "mode": "calibrated"}
+        # Anything else is free text (T21).
+        if parse_free_query(body.query, body.mode) is None:
+            return unsupported(EMPTY_MESSAGE)
+        if index.audio_emb is None or index.video_emb is None:
+            return error(409, OLD_INDEX_MESSAGE)       # checked first, so no model is loaded for nothing
+        try:
+            return free_search(index, body.query, cfg, indexer.text_encoders(), body.mode)
+        except ValueError as exc:
+            return error(409, str(exc))
 
     def unsupported(message: str) -> dict:
         """A PLAN §8 "unsupported" response with our own message."""

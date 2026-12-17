@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+import numpy as np
+
 
 @dataclass(frozen=True)
 class Event:
@@ -71,6 +73,10 @@ class VideoIndex:
     # Gates (PLAN §4.5), one value per grid point. Empty = old cache = no gating.
     audio_db: list[float] = field(default_factory=list)   # loudest 10-ms frame in the 1-s audio window
     motion: list[float] = field(default_factory=list)     # mean frame difference in the video window
+    # Free-text search (T21): one L2-normalized embedding per grid point. Runtime only: they live in
+    # .npy files next to the JSON cache, never in to_dict / from_dict. compare=False keeps == working.
+    audio_emb: np.ndarray | None = field(default=None, compare=False, repr=False)   # (K, D) CLAP
+    video_emb: np.ndarray | None = field(default=None, compare=False, repr=False)   # (K, D) X-CLIP
 
     def to_dict(self) -> dict:
         """Plain JSON-safe dict (lists of floats, events as dicts)."""

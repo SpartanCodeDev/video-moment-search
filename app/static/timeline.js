@@ -61,6 +61,15 @@ const Timeline = (() => {
     return { main: [], light: [] };
   }
 
+  // The shaded part of a returned result: where its sound and action overlap (calibrated search),
+  // else its own start/end (free-text search, where sound or action can be null).
+  function matchInterval(m) {
+    if (m.sound && m.action) return [Math.max(m.sound.start, m.action.start), Math.min(m.sound.end, m.action.end)];
+    if (typeof m.start === "number" && typeof m.end === "number") return [m.start, m.end];
+    const e = m.sound || m.action;
+    return e ? [e.start, e.end] : [0, 0];
+  }
+
   function drawLane(lane, top) {
     const bottom = top + LANE_H;
     const scoreTop = top + 4, scoreBottom = bottom - 20;   // score area; bars below it
@@ -72,7 +81,8 @@ const Timeline = (() => {
     ctx.fillStyle = COLORS.text;
     ctx.font = "600 13px system-ui, sans-serif";
     ctx.textBaseline = "middle";
-    const title = lane.role === "joint" ? "Baseline" : lane.role === "sound" ? "Sound" : "Action";
+    const title = lane.role === "joint" ? "Baseline" : lane.kind === "picture" ? "Picture"
+      : lane.role === "sound" ? "Sound" : "Action";
     ctx.fillText(title, 8, top + 14);
     ctx.font = "12px system-ui, sans-serif";
     ctx.fillStyle = COLORS.muted;
@@ -81,8 +91,7 @@ const Timeline = (() => {
     // Returned matches, shaded across the lane.
     ctx.fillStyle = COLORS.match;
     for (const m of matches) {
-      const a = Math.max(m.sound.start, m.action ? m.action.start : m.sound.start);
-      const b = Math.min(m.sound.end, m.action ? m.action.end : m.sound.end);
+      const [a, b] = matchInterval(m);
       if (b > a) ctx.fillRect(x(a), top, Math.max(2, x(b) - x(a)), LANE_H);
     }
 
