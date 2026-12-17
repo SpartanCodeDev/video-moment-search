@@ -25,6 +25,10 @@
 
     <video id="video" controls playsinline></video>
     <p id="answer-key" class="answer-key" hidden></p>
+    <section id="timeline-box" class="timeline-box" hidden>
+      <canvas id="timeline" aria-label="Timeline of the scores and matches"></canvas>
+      <p class="legend">line = model score (0–1) · dashed = threshold · coloured bar = detected · grey bar = answer key · green = returned match · click to jump</p>
+    </section>
 
     <section class="status">
       <span id="status">Choose a clip to start.</span>
@@ -52,6 +56,7 @@
 
     <section id="results" aria-live="polite"></section>
   </main>
+  <script src="timeline.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

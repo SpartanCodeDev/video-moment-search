@@ -102,6 +102,7 @@ function startNewClip() {
   setNotes([]);
   $("answer-key").hidden = true;
   $("answer-key").replaceChildren();
+  Timeline.clear();
   if (objectUrl) URL.revokeObjectURL(objectUrl);
   objectUrl = null;
   return generation;
@@ -245,6 +246,7 @@ function explanation(response, result) {
 }
 
 function renderResults(response) {
+  Timeline.show(response.supported ? response.timeline : null, response.supported ? response.results : []);
   if (!response.supported) {
     const p = showMessage(response.message);
     const ask = paragraph(`You can ask about — sounds: ${askable.sounds} · actions: ${askable.actions}. Example: `);
@@ -306,6 +308,7 @@ async function showAnswerKey(name, gen) {
   });
   box.replaceChildren(...nodes);
   box.hidden = false;
+  Timeline.setTruth(r.body);            // grey answer-key bars on the timeline
 }
 
 // ---------- wiring ----------
@@ -333,6 +336,16 @@ $("sample-button").addEventListener("click", async () => {
 });
 
 searchButton.addEventListener("click", runSearch);
+// Timeline: the playhead follows the video, and a click on the timeline seeks there.
+Timeline.onSeek = (t) => { video.currentTime = t; };
+for (const name of ["timeupdate", "seeked", "loadedmetadata"]) {
+  video.addEventListener(name, () => Timeline.setTime(video.currentTime));
+}
+video.addEventListener("play", function follow() {           // smooth playhead while playing
+  if (video.paused || video.ended) return;
+  Timeline.setTime(video.currentTime);
+  requestAnimationFrame(follow);
+});
 // Example chips: fill the box, and search right away when a clip is ready.
 for (const chip of document.querySelectorAll(".chip")) {
   chip.addEventListener("click", () => {

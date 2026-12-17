@@ -33,3 +33,6 @@ button:disabled, input:disabled, select:disabled { opacity: 0.55; }
 #results .result:hover { background: #eaf0fd; }
 #results .message { margin: 0; }
 #results a { color: #2457c5; }
+.timeline-box { margin: 8px 0 4px; }
+#timeline { display: block; width: 100%; height: 180px; background: #fff; border: 1px solid #dde1e8; border-radius: 6px; cursor: pointer; }
+.legend { margin: 4px 0 0; color: #6b7280; font-size: 0.8rem; }

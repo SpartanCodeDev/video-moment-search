@@ -55,6 +55,37 @@ def class_events(index: VideoIndex, label: str, cfg: AppConfig) -> list[Event]:
     return events
 
 
+def timeline_for(index: VideoIndex, sound_label: str, action_label: str, cfg: AppConfig,
+                 method: str = "overlap") -> dict:
+    """What the web page draws under the video (T19): per lane the gated normalized scores,
+    the threshold and the detected events, exactly as the search used them.
+
+    Display only: it never changes a search result. A label with supplied events (tests)
+    or without raw scores gets an empty score list.
+    """
+    def has_scores(label: str) -> bool:
+        supplied = index.supplied_events is not None and label in index.supplied_events
+        return not supplied and label in index.raw_scores
+
+    def scores(label: str) -> list[float]:
+        return [round(float(x), 4) for x in gated_norm_scores(index, label, cfg)] if has_scores(label) else []
+
+    def lane(label: str) -> dict:
+        c = cfg.classes[label]
+        return {"label": label, "display": c.display, "threshold": float(c.threshold),
+                "scores": scores(label), "events": [e.to_dict() for e in class_events(index, label, cfg)]}
+
+    timeline = {"duration": float(index.duration), "grid": [round(float(t), 4) for t in index.grid],
+                "sound": lane(sound_label), "action": lane(action_label)}
+    if method == "baseline":
+        joint = []
+        if has_scores(sound_label) and has_scores(action_label):
+            avg = (gated_norm_scores(index, sound_label, cfg) + gated_norm_scores(index, action_label, cfg)) / 2
+            joint = [round(float(x), 4) for x in avg]
+        timeline["joint"] = {"threshold": float(cfg.baseline_threshold), "scores": joint}
+    return timeline
+
+
 def _unsupported_response(parsed, cfg: AppConfig) -> dict:
     return {"supported": False, "message": parsed.message, "example": parsed.example,
             "vocabulary": {"sounds": [cfg.classes[l].display for l in cfg.sound_labels()],
@@ -91,4 +122,5 @@ def search(index: VideoIndex, text: str, cfg: AppConfig, method: str = "overlap"
                   "connector": parsed.connector},
         "results": [r.to_dict() for r in results],
         "message": None if results else NO_MATCH,
+        "timeline": timeline_for(index, s_label, a_label, cfg, method),
     }

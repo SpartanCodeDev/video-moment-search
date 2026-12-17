@@ -178,3 +178,39 @@ def test_gates_never_touch_supplied_events(cfg):
     index = _gated_index()
     index.supplied_events = {"gunshot": [Event("gt-snd-0", "gunshot", 4.0, 4.3, 1.0)]}
     assert [(e.start, e.end) for e in class_events(index, "gunshot", cfg)] == [(4.0, 4.3)]
+
+
+# ---- T19: timeline in the search response (display only) ----
+
+@pytest.mark.parametrize("method", ["overlap", "baseline"])
+def test_timeline_shapes(cfg, method):
+    index = _scored_index()
+    r = search(index, "Find the gunshot while the door closes", cfg, method)
+    tl = r["timeline"]
+    n = len(index.grid)
+    assert tl["duration"] == index.duration and len(tl["grid"]) == n
+    for role, label in (("sound", "gunshot"), ("action", "door_closing")):
+        lane = tl[role]
+        assert lane["label"] == label and len(lane["scores"]) == n
+        assert lane["threshold"] == cfg.classes[label].threshold
+        assert all(0.0 <= v <= 1.0 for v in lane["scores"])
+        assert lane["events"] == [e.to_dict() for e in class_events(index, label, cfg)]
+    assert ("joint" in tl) == (method == "baseline")
+    if method == "baseline":
+        assert len(tl["joint"]["scores"]) == n and tl["joint"]["threshold"] == cfg.baseline_threshold
+    json.dumps(r)                                       # the API must be able to send it
+
+
+def test_timeline_with_supplied_events(cfg):
+    r = search(_door_index((24.1, 24.6)), QUERY, cfg)
+    tl = r["timeline"]
+    assert tl["sound"]["scores"] == [] and tl["action"]["scores"] == []
+    assert tl["sound"]["events"][0]["start"] == 24.1 and len(tl["action"]["events"]) == 2
+
+
+def test_timeline_does_not_change_results(cfg):
+    index = _scored_index()
+    for method in ("overlap", "baseline"):
+        r = search(index, "Find the gunshot while the door closes", cfg, method)
+        keys = {"supported", "method", "query", "results", "message", "timeline"}
+        assert set(r) == keys
