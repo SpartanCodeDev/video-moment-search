@@ -88,8 +88,17 @@ def test_long_clip_is_trimmed(files, cfg, tmp_path):
     notes = media.normalize_video(files["long.mp4"], dst, cfg)
     assert media.NOTE_TRIMMED in notes
     info = media.probe(dst)
-    assert info.duration <= 59.96
+    assert info.duration < cfg.max_duration_s     # 59.95-s cut; the last 30-fps frame may end at 59.967
     media.validate(info, cfg)
+
+
+def test_short_audio_does_not_cut_the_video(cfg, tmp_path):
+    """A 3-s video whose audio track lasts only 1 s keeps all 3 s after conversion."""
+    src = str(tmp_path / "short_audio.mkv")
+    ffmpeg(*lavfi_video(duration=3), *lavfi_sine(1), "-c:v", "mpeg4", "-c:a", "pcm_s16le", src)
+    dst = str(tmp_path / "out.mp4")
+    media.normalize_video(src, dst, cfg)
+    assert media.probe(dst).duration == pytest.approx(3.0, abs=0.15)
 
 
 def test_odd_width_becomes_even(files, cfg, tmp_path):

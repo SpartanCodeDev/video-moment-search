@@ -247,8 +247,10 @@ def normalize_video(src: str, dst: str, cfg: AppConfig) -> list[str]:
                 "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p",
                 # Width at most 1280 and always even (H.264 needs even sizes; e.g. 853x480 inputs).
                 "-vf", "scale='min(1280,trunc(iw/2)*2)':-2", "-r", "30",
-                "-c:a", "aac", "-b:a", "128k", "-ar", "48000", "-ac", "1",
-                "-shortest", "-movflags", "+faststart", dst + ".tmp.mp4"]
+                "-c:a", "aac", "-b:a", "128k", "-ar", "48000", "-ac", "1"]
+        if not has_audio:  # stop the endless silent track at the end of the video;
+            cmd += ["-shortest"]  # never with real audio: a short audio track must not cut the video
+        cmd += ["-movflags", "+faststart", dst + ".tmp.mp4"]
         try:
             ff.run(cmd)
             os.replace(dst + ".tmp.mp4", dst)
