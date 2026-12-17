@@ -125,11 +125,15 @@ def free_scores(index: VideoIndex, query_text: str, kind: str, encoder, cfg: App
     # Background prompts the query is compared against; one that is (almost) the query itself is useless.
     background = list(free["sound_background" if kind == "sound" else "picture_background"])
     bg_vecs = _normalize_rows(encoder.embed_text(background)) if background else np.zeros((0, len(query_vec)))
-    keep = [i for i in range(len(background)) if float(bg_vecs[i] @ query_vec) <= SIMILAR_BACKGROUND]
+    similar = float(free.get("similar_text", SIMILAR_BACKGROUND))
+    keep = [i for i in range(len(background)) if float(bg_vecs[i] @ query_vec) <= similar]
     bg_vecs = bg_vecs[keep]
 
     cos = emb @ query_vec
-    logits = float(encoder.logit_scale) * np.column_stack([cos, emb @ bg_vecs.T])
+    bg_cos = emb @ bg_vecs.T
+    # top1: the query describes this window better than every other description in the vocabulary
+    top1 = cos > (bg_cos.max(axis=1) if bg_cos.shape[1] else -np.inf)
+    logits = float(encoder.logit_scale) * np.column_stack([cos, bg_cos])
     logits -= logits.max(axis=1, keepdims=True)         # numerical safety
     probs = np.exp(logits)
     prob = probs[:, 0] / probs.sum(axis=1)
@@ -145,7 +149,7 @@ def free_scores(index: VideoIndex, query_text: str, kind: str, encoder, cfg: App
     median = np.median(cos)
     mad = np.median(np.abs(cos - median))
     z = np.where(allowed, (cos - median) / (1.4826 * mad + 1e-6), 0.0)
-    return {"prob": prob, "z": z, "cos": cos}
+    return {"prob": prob, "z": z, "cos": cos, "top1": top1 & allowed}
 
 
 # ---------------------------------------------------------------- events and results
@@ -155,6 +159,8 @@ def _events(scores: dict, label: str, index: VideoIndex, cfg: AppConfig) -> list
     free = cfg.free_text
     prob, z = scores["prob"], scores["z"]
     active = (prob >= free["p_min"]) & (z >= free["z_min"])
+    if free.get("require_top1"):
+        active &= scores["top1"]
     out = []
     for first, last in active_runs(active):
         start = max(0.0, float(index.grid[first]) - index.step / 2)
