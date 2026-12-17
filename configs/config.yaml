@@ -102,6 +102,7 @@ free_text:
   similar_text: 0.85    # vocabulary words this close to the query (text-embedding cosine) are dropped: they ARE the query
   strong_p: 0.75        # "strong" result: confidence >= strong_p
   strong_z: null
+  merge_gap_s: 1.0      # moments less than 1 s apart are joined (the 20-s jet take-off is one moment, not nine)
   max_results: 10
   sound_background: ["silence", "people talking", "music", "background noise", "wind blowing", "traffic", "a crowd of people", "a dog barking", "a cat meowing", "a bird singing", "a rooster crowing", "a cow mooing", "a baby crying", "people laughing", "people clapping", "a man shouting", "footsteps", "a door slamming", "knocking on a door", "glass breaking", "a gunshot", "an explosion", "fireworks", "thunder", "rain", "ocean waves", "running water", "a car engine", "a car horn", "a siren", "a train", "a helicopter", "an airplane", "a motorcycle", "church bells", "a phone ringing", "a clock ticking", "typing on a keyboard", "a whistle", "drums", "a guitar", "a piano", "an alarm", "a vacuum cleaner", "a chainsaw", "hammering", "a crowd cheering"]
   picture_background: ["a still scene where nothing happens", "people talking", "an empty room", "a landscape", "text on a screen", "a person walking", "a car on a road", "a train", "an airplane", "a bird", "a dog", "a cat", "a chicken", "a building", "a church", "the sky", "the sea", "a crowd of people", "a door", "a city street", "a forest", "a person's face", "a kitchen"]

@@ -163,6 +163,13 @@ def _events(scores: dict, label: str, index: VideoIndex, cfg: AppConfig) -> list
         active &= z >= free["z_min"]
     if free.get("require_top1"):
         active &= scores["top1"]
+    # Close short gaps (a jet roar that dips for half a second is still one moment); gap in seconds.
+    gap_bins = int(round(float(free.get("merge_gap_s", 0.0)) / index.step))
+    if gap_bins > 0:
+        runs = active_runs(active)
+        for (f1, l1), (f2, l2) in zip(runs, runs[1:]):
+            if f2 - l1 - 1 <= gap_bins:
+                active[l1 + 1:f2] = True
     out = []
     for first, last in active_runs(active):
         start = max(0.0, float(index.grid[first]) - index.step / 2)

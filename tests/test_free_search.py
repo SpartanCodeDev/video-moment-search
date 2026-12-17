@@ -315,7 +315,7 @@ def test_silent_video_has_no_guesses(cfg):
 
 
 def test_max_results(cfg):
-    index = make_index(duration=20.0, sound_at=[float(t) for t in range(1, 15)])
+    index = make_index(duration=40.0, sound_at=[float(t) for t in range(1, 30, 2)])   # 2 s apart: never joined
     cfg2 = with_overrides(cfg, free_text={**cfg.free_text, "max_results": 3})
     assert len(free_search(index, "fighter jet engine", cfg2, encoders())["results"]) == 3
     assert len(free_search(index, "fighter jet engine", cfg, encoders())["results"]) == 10
@@ -461,3 +461,12 @@ def test_bad_mode_is_422(cfg, tmp_path):
     client, vid, _ = _ready(cfg, tmp_path)
     r = _post(client, vid, "fighter jet engine", mode="smell")
     assert r.status_code == 422 and "error" in r.json()
+
+
+def test_moments_less_than_merge_gap_apart_are_joined(cfg):
+    index = make_index(sound_at=[4.0, 4.75])           # two matching windows 0.75 s apart (2 bins in between)
+    joined = free_search(index, "fighter jet engine", cfg, encoders(), "sound")["results"]
+    assert [(r["start"], r["end"]) for r in joined] == [(3.875, 4.875)]
+    cfg2 = with_overrides(cfg, free_text={**cfg.free_text, "merge_gap_s": 0.0})
+    apart = free_search(index, "fighter jet engine", cfg2, encoders(), "sound")["results"]
+    assert len(apart) == 2

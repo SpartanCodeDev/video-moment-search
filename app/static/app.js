@@ -75,8 +75,9 @@ async function loadVocabulary() {
   const names = (list) => list.filter((c) => c.calibrated).map((c) => c.display).join(", ") || "none";
   const others = all.filter((c) => !c.calibrated).map((c) => c.display);
   askable = { sounds: names(r.body.sounds), actions: names(r.body.actions) };
-  $("vocab").textContent = "Sounds: " + names(r.body.sounds) + " · Actions: " + names(r.body.actions)
-    + (others.length ? " · " + others.join(", ") + " (not calibrated)" : "");
+  $("vocab").textContent = "Type any sound (e.g. jet engine) or switch to picture. "
+    + "Timing questions use the calibrated classes — sounds: " + names(r.body.sounds)
+    + " · actions: " + names(r.body.actions) + ", e.g. “gunshot while the door closes”.";
   exampleQuery = r.body.example_query;      // the box keeps its own placeholder (free text, T21)
 }
 
@@ -226,6 +227,9 @@ async function runSearch() {
   });
   if (gen !== generation) return;
   if (!r.ok) return showMessage((r.body && r.body.error) || `Search failed (${r.status}).`);
+  const n = r.body.supported ? r.body.results.filter((x) => x.strength !== "weak").length : 0;
+  setStatus(n ? `Found ${n} moment${n > 1 ? "s" : ""} for “${text}”. Click one to jump there.`
+              : `Searched for “${text}”.`);
   renderResults(r.body);
 }
 
