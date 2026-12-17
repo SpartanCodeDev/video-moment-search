@@ -1,11 +1,11 @@
 {
-  "frozen_at": "2026-12-02T18:13:29",
+  "frozen_at": "2026-12-17T19:26:21",
   "split_used": "val",
   "clap_padding": "pad",
-  "action_score_mode": "softmax",
+  "action_score_mode": "cosine",
   "refine_sound_boundaries": true,
-  "baseline_threshold": 0.7,
-  "motion_gate": 2.0,
+  "baseline_threshold": 0.75,
+  "motion_gate": 4.0,
   "classes": {
     "dog_bark": {
       "norm": {"lo": -0.06863271802663803, "hi": 0.21656882762908936},
@@ -18,20 +18,23 @@
       "prompts": ["the sound of a gunshot", "a gun being fired"]
     },
     "door_closing": {
-      "norm": {"lo": 0.019654305651783943, "hi": 0.05526275560259819},
-      "threshold": 0.7,
+      "norm": {"lo": 0.12773330509662628, "hi": 0.14911127090454102},
+      "threshold": 0.85,
       "prompts": ["a door closing"]
     }
   },
   "val_summary": {
-    "note": "Copied by the planner from notebook 03 output (val split, refine on, refine_db_below_peak 30).",
-    "thresholds": {"dog_bark": 0.85, "gunshot": 0.7, "door_closing": 0.7, "baseline": 0.7},
-    "motion_gate_auc": {"0.0": 0.544, "0.25": 0.702, "0.5": 0.731, "1.0": 0.756, "2.0": 0.820, "4.0": 0.756},
+    "note": "Copied by the planner from notebook 03 (run 17 Dec 2026 on the corrected door annotation, frame 152).",
+    "thresholds": {"dog_bark": 0.85, "gunshot": 0.7, "door_closing": 0.85, "baseline": 0.75},
+    "motion_gate_auc": {"0.0": 0.614, "0.25": 0.751, "0.5": 0.773, "1.0": 0.792, "2.0": 0.834, "4.0": 0.885},
+    "action_mode_auc": {"cosine": 0.885, "softmax": 0.846},
+    "clap_padding_auc": {"repeatpad": {"dog_bark": 0.991, "gunshot": 0.977}, "pad": {"dog_bark": 0.993, "gunshot": 0.996}},
+    "door_prompt_mean_scores": {"closing_vs_opening_vs_stationary_generic": [0.141, 0.142, 0.138]},
     "val_metrics": {
-      "overlap":  {"positive_retrieval": 1.0, "false_match_rate": 0.2917, "fmr_wrong_time": 0.0, "fmr_absent_sound": 0.1, "fmr_absent_action": 0.6,
-                   "instance_precision": 0.4, "instance_recall": 0.75, "instance_f1": 0.5217, "credited_empty_wrong_time": 0.0},
-      "baseline": {"positive_retrieval": 1.0, "false_match_rate": 0.25, "fmr_wrong_time": 0.0, "fmr_absent_sound": 0.0, "fmr_absent_action": 0.6,
-                   "instance_precision": 0.5, "instance_recall": 1.0, "instance_f1": 0.6667, "credited_empty_wrong_time": 0.0}
+      "overlap":  {"positive_retrieval": 1.0, "false_match_rate": 0.042, "fmr_wrong_time": 0.0, "fmr_absent_sound": 0.1, "fmr_absent_action": 0.0,
+                   "instance_precision": 0.889, "instance_recall": 1.0, "instance_f1": 0.941, "credited_empty_wrong_time": 0.0},
+      "baseline": {"positive_retrieval": 1.0, "false_match_rate": 0.042, "fmr_wrong_time": 0.0, "fmr_absent_sound": 0.1, "fmr_absent_action": 0.0,
+                   "instance_precision": 0.8, "instance_recall": 1.0, "instance_f1": 0.889, "credited_empty_wrong_time": 0.0}
     }
   }
 }
