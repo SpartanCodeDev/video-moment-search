@@ -35,6 +35,9 @@ class FakeIndexer:
     def load_models(self):
         self.loaded = True
 
+    def text_encoders(self):                    # free-text search (T21); tests that need real ones override this
+        raise AssertionError("this fake indexer has no text encoders")
+
     def load_cached(self, video_id):
         return self.cache.get(video_id)
 
@@ -122,7 +125,7 @@ def test_upload_index_and_search(cfg, tmp_path):
     assert st == {"video_id": body["video_id"], "state": "ready", "progress": 1.0, "stage": "done", "error": None,
                   "notes": [], "converted": False}                          # T18: uploads report conversion notes
     res = client.post(f"/api/videos/{body['video_id']}/search", json={"query": QUERY}).json()
-    assert res["supported"] and res["method"] == "overlap" and len(res["results"]) == 1
+    assert res["supported"] and res["method"] == "overlap" and res["mode"] == "calibrated" and len(res["results"]) == 1
     hit = res["results"][0]
     assert (hit["sound"]["start"], hit["sound"]["end"]) == (24.1, 24.6)
     assert hit["overlap"] == pytest.approx(0.5)
@@ -151,7 +154,7 @@ def test_unsupported_query(cfg, tmp_path):
     client, app, _ = make_client(cfg, tmp_path)
     vid = upload(client).json()["video_id"]
     wait_ready(app, vid)
-    res = client.post(f"/api/videos/{vid}/search", json={"query": "find the cat"}).json()
+    res = client.post(f"/api/videos/{vid}/search", json={"query": "find"}).json()     # nothing to search for
     assert res["supported"] is False and res["example"] == cfg.example_query
     assert set(res["vocabulary"]) == {"sounds", "actions"}
 
@@ -289,25 +292,14 @@ def cal_cfg():
     return load_config(CONFIG, CAL)
 
 
-def test_uncalibrated_action_refused_when_on(cal_cfg, tmp_path):
+def test_uncalibrated_class_is_free_text_when_guard_on(cal_cfg, tmp_path):
+    """T21: no more refusal. Without embeddings in the index it is a 409; free-text routing is tested in test_free_search."""
     client, app, _ = make_client(cal_cfg, tmp_path, WavingIndexer(), calibrated_only=True)
     vid = upload(client).json()["video_id"]
     wait_ready(app, vid)
-    res = client.post(f"/api/videos/{vid}/search", json={"query": WAVE_QUERY}).json()
-    assert res == {"supported": False,
-                   "message": "'person waving' is not calibrated yet, so results would be unreliable. "
-                              "Calibrated: gunshot, dog bark, door closing.",
-                   "example": cal_cfg.example_query,
-                   "vocabulary": {"sounds": ["dog bark", "gunshot", "handclap", "bell"],
-                                  "actions": ["door closing", "person sitting down", "person waving"]}}
-
-
-def test_uncalibrated_sound_refused_when_on(cal_cfg, tmp_path):
-    client, app, _ = make_client(cal_cfg, tmp_path, WavingIndexer(), calibrated_only=True)
-    vid = upload(client).json()["video_id"]
-    wait_ready(app, vid)
-    res = client.post(f"/api/videos/{vid}/search", json={"query": "find the bell while the door closes"}).json()
-    assert res["supported"] is False and res["message"].startswith("'bell' is not calibrated yet")
+    for query in (WAVE_QUERY, "find the bell while the door closes"):
+        r = client.post(f"/api/videos/{vid}/search", json={"query": query})
+        assert r.status_code == 409 and "older version" in r.json()["error"]
 
 
 def test_uncalibrated_allowed_when_off(cal_cfg, tmp_path):
@@ -315,7 +307,7 @@ def test_uncalibrated_allowed_when_off(cal_cfg, tmp_path):
     vid = upload(client).json()["video_id"]
     wait_ready(app, vid)
     res = client.post(f"/api/videos/{vid}/search", json={"query": WAVE_QUERY}).json()
-    assert res["supported"] is True and len(res["results"]) == 1
+    assert res["supported"] is True and res["mode"] == "calibrated" and len(res["results"]) == 1
     assert res["results"][0]["action"]["label"] == "person_waving"
 
 
@@ -327,15 +319,15 @@ def test_calibrated_query_unchanged_by_guard(cal_cfg, tmp_path):
         wait_ready(app, vid)
         results.append(client.post(f"/api/videos/{vid}/search",
                                    json={"query": "Find the gunshot sound while the door closes"}).json())
-    assert results[0] == results[1] and len(results[0]["results"]) == 1
+    assert results[0] == results[1] and len(results[0]["results"]) == 1 and results[0]["mode"] == "calibrated"
 
 
 def test_unsupported_shape_still_passes_through(cal_cfg, tmp_path):
     client, app, _ = make_client(cal_cfg, tmp_path, calibrated_only=True)
     vid = upload(client).json()["video_id"]
     wait_ready(app, vid)
-    res = client.post(f"/api/videos/{vid}/search", json={"query": "find the cat"}).json()
-    assert res["supported"] is False and res["message"].startswith("Sorry")
+    res = client.post(f"/api/videos/{vid}/search", json={"query": "find"}).json()
+    assert res["supported"] is False and res["message"].startswith("Type what you are looking for")
 
 
 @pytest.mark.parametrize("value, expected", [(None, True), ("1", True), ("0", False), ("false", False)])
@@ -396,7 +388,7 @@ def test_probe_runs_in_threadpool(cfg, tmp_path, monkeypatch):
     assert names and names[0].startswith("AnyIO worker thread")
 
 
-# --- T18: answer key and the "door opens" message -----------------------------------
+# --- T18: answer key -----------------------------------
 
 EVENTS_HEADER = "clip_id,event_id,label,kind,start,end,method\n"
 EVENTS_ROWS = [
@@ -446,17 +438,6 @@ def test_truth_explicit_manifest_dir(cfg, tmp_path):
     assert TestClient(app).get("/api/samples/test_g.mp4/truth").json() == {"available": False}
 
 
-@pytest.mark.parametrize("query", ["Find the gunshot sound when the door opens", "find the dog bark while doors open"])
-def test_door_opens_message(cfg, tmp_path, query):
-    client, app, _ = make_client(cfg, tmp_path)
-    vid = upload(client).json()["video_id"]
-    wait_ready(app, vid)
-    res = client.post(f"/api/videos/{vid}/search", json={"query": query}).json()
-    assert res["supported"] is False
-    assert res["message"] == "'door opening' is not supported yet — only 'door closes'."
-    assert res["example"] == cfg.example_query and set(res["vocabulary"]) == {"sounds", "actions"}
-
-
 def test_normal_query_unchanged_by_t18(cfg, tmp_path):
     """The API answer equals vms.search.search on the same index (no change to results)."""
     from vms.search import search
@@ -465,7 +446,5 @@ def test_normal_query_unchanged_by_t18(cfg, tmp_path):
     wait_ready(app, vid)
     # (overlap only: the fake index has supplied events but no raw scores for the baseline)
     api_answer = client.post(f"/api/videos/{vid}/search", json={"query": QUERY, "method": "overlap"}).json()
+    assert api_answer.pop("mode") == "calibrated"
     assert api_answer == search(indexer.cache[vid], QUERY, cfg, "overlap") and len(api_answer["results"]) == 1
-    # an unsupported query without "open" keeps the parser's own message
-    res = client.post(f"/api/videos/{vid}/search", json={"query": "find the cat"}).json()
-    assert res["message"].startswith("Sorry")

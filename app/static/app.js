@@ -11,6 +11,7 @@ const statusLine = $("status");
 const progressBar = $("progress");
 const queryBox = $("query");
 const methodBox = $("method");
+const modeBox = $("mode");
 const searchButton = $("search-button");
 const resultsBox = $("results");
 
@@ -49,7 +50,7 @@ function setProgress(value) {          // value in 0..1, or null to hide the bar
 }
 
 function setSearchEnabled(on) {
-  queryBox.disabled = methodBox.disabled = searchButton.disabled = !on;
+  queryBox.disabled = methodBox.disabled = modeBox.disabled = searchButton.disabled = !on;
 }
 
 function showMessage(text) {
@@ -76,8 +77,7 @@ async function loadVocabulary() {
   askable = { sounds: names(r.body.sounds), actions: names(r.body.actions) };
   $("vocab").textContent = "Sounds: " + names(r.body.sounds) + " · Actions: " + names(r.body.actions)
     + (others.length ? " · " + others.join(", ") + " (not calibrated)" : "");
-  exampleQuery = r.body.example_query;
-  queryBox.placeholder = exampleQuery;
+  exampleQuery = r.body.example_query;      // the box keeps its own placeholder (free text, T21)
 }
 
 async function loadSamples() {
@@ -214,7 +214,7 @@ function onReady(s, gen) {
 // ---------- searching ----------
 
 async function runSearch() {
-  const text = queryBox.value.trim() || exampleQuery;
+  const text = queryBox.value.trim() || exampleQuery;   // empty box: run the example
   if (!videoId || !text) return;
   queryBox.value = text;
   const gen = generation;
@@ -222,7 +222,7 @@ async function runSearch() {
   const r = await api(`api/videos/${videoId}/search`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ query: text, method: methodBox.value }),
+    body: JSON.stringify({ query: text, method: methodBox.value, mode: modeBox.value }),
   });
   if (gen !== generation) return;
   if (!r.ok) return showMessage((r.body && r.body.error) || `Search failed (${r.status}).`);
@@ -245,8 +245,61 @@ function explanation(response, result) {
     + `(${fmt(a.start)}–${fmt(a.end)} s), so it is returned.`;
 }
 
+// Free-text search (T21): ranked list, Prev / Next, automatic jump (paused) to result 1.
+function describeQuery(q) {
+  if (q.sound && q.picture) return `${q.sound} while ${q.picture}`;
+  return q.sound || q.picture || q.text;
+}
+
+function renderFree(response) {
+  const results = response.results;
+  const name = describeQuery(response.query);
+  const strong = results.filter((r) => r.strength !== "weak");
+  const nodes = [];
+  if (response.message) nodes.push(paragraph(response.message));
+  if (results.length === 0) return resultsBox.replaceChildren(...nodes.length ? nodes : [paragraph("No match found.")]);
+  let current = -1;
+  const select = (i, play) => {
+    current = (i + results.length) % results.length;
+    buttons.forEach((b, j) => b.classList.toggle("active", j === current));
+    video.currentTime = results[current].start;       // the unrounded number from the JSON
+    if (play) video.play(); else video.pause();
+  };
+  const buttons = results.map((r, i) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "result" + (r.strength === "weak" ? " weak" : "");
+    button.textContent = `${i + 1}.  ${fmt(r.start)}–${fmt(r.end)} s · ${name} · `
+      + `confidence ${Number(r.confidence).toFixed(2)} (${r.strength})`;
+    button.addEventListener("click", () => select(i, true));
+    return button;
+  });
+  nodes.push(...buttons);
+  if (results.length > 1) {
+    const stepper = document.createElement("div");
+    stepper.className = "stepper";
+    const step = (label, delta) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = label;
+      b.addEventListener("click", () => select(current + delta, true));
+      return b;
+    };
+    stepper.append(step("Prev", -1), step("Next", 1));
+    nodes.push(stepper);
+  }
+  if (strong.length > 0 && response.kind === "both" && strong[0].sound && strong[0].action) {
+    nodes.push(paragraph(`The sound "${response.query.sound}" at ${fmt(strong[0].sound.start)}–${fmt(strong[0].sound.end)} s `
+      + `overlaps the picture "${response.query.picture}" (${fmt(strong[0].action.start)}–${fmt(strong[0].action.end)} s).`,
+      "message explain"));
+  }
+  resultsBox.replaceChildren(...nodes);
+  select(0, false);                    // jump to result 1 automatically, paused
+}
+
 function renderResults(response) {
   Timeline.show(response.supported ? response.timeline : null, response.supported ? response.results : []);
+  if (response.supported && response.mode === "free") return renderFree(response);
   if (!response.supported) {
     const p = showMessage(response.message);
     const ask = paragraph(`You can ask about — sounds: ${askable.sounds} · actions: ${askable.actions}. Example: `);

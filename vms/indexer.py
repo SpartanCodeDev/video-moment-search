@@ -11,7 +11,9 @@ import hashlib
 import json
 import math
 import os
+import threading
 import time
+from types import SimpleNamespace
 
 import numpy as np
 
@@ -60,19 +62,29 @@ class Indexer:
         self.device = device
         self.clap = clap
         self.xclip = xclip
+        self._model_lock = threading.Lock()    # warm-up thread, worker thread and searches may all ask for models
 
     # -- models ---------------------------------------------------------------
 
     def load_models(self) -> None:
         """Create both scorers now (call once at start-up as a warm-up)."""
-        if self.device is None:
-            self.device = models.pick_device()
-        if self.clap is None:
-            self.clap = models.ClapScorer(self.cfg.clap_model, self.device,
-                                          self.cfg.clap_padding, self.cfg.clap_batch_size)
-        if self.xclip is None:
-            self.xclip = models.XClipScorer(self.cfg.xclip_model, self.device,
-                                            self.cfg.xclip_batch_size)
+        with self._model_lock:
+            if self.device is None:
+                self.device = models.pick_device()
+            if self.clap is None:
+                self.clap = models.ClapScorer(self.cfg.clap_model, self.device,
+                                              self.cfg.clap_padding, self.cfg.clap_batch_size)
+            if self.xclip is None:
+                self.xclip = models.XClipScorer(self.cfg.xclip_model, self.device,
+                                                self.cfg.xclip_batch_size)
+
+    def text_encoders(self):
+        """The two scorers (attributes `clap` and `xclip`), created if needed.
+
+        Free-text search embeds the query text with them (T21).
+        """
+        self.load_models()
+        return SimpleNamespace(clap=self.clap, xclip=self.xclip)
 
     @property
     def models_loaded(self) -> bool:
@@ -91,23 +103,44 @@ class Indexer:
             # Silence trimming changes what CLAP hears. motion_gate is NOT here: it is used at search time.
             "trim_silence": c.trim_silence, "silence_floor_db": c.silence_floor_db,
             "prompts": {label: cls.prompts for label, cls in c.classes.items()},
+            # Version 2 also stores the window embeddings (.npy files) used by free-text search.
+            "index_version": 2,
         }
         return hashlib.sha256(json.dumps(key, sort_keys=True).encode()).hexdigest()[:12]
 
     def cache_path(self, video_id: str) -> str:
         return f"{self.cache_dir}/{video_id}_{self.config_hash()}.json"
 
+    def embedding_paths(self, video_id: str) -> tuple[str, str]:
+        """(audio, video) .npy paths next to the JSON cache: <json path without .json>.audio.npy / .video.npy."""
+        base = self.cache_path(video_id)[:-len(".json")]
+        return base + ".audio.npy", base + ".video.npy"
+
     def load_cached(self, video_id: str) -> VideoIndex | None:
+        """The cached index, or None unless the JSON and both embedding files exist."""
         path = self.cache_path(video_id)
-        if not os.path.exists(path):
+        audio_path, video_path = self.embedding_paths(video_id)
+        if not all(os.path.exists(p) for p in (path, audio_path, video_path)):
             return None
         with open(path) as f:
-            return VideoIndex.from_dict(json.load(f))
+            index = VideoIndex.from_dict(json.load(f))
+        index.audio_emb = np.load(audio_path).astype(np.float32)    # stored as float16 to save space
+        index.video_emb = np.load(video_path).astype(np.float32)
+        return index
 
     def _save(self, index: VideoIndex) -> None:
-        """Write the cache atomically: a crash never leaves half a JSON file."""
+        """Write the cache atomically: a crash never leaves half a file.
+
+        The .npy files go first and the JSON last, so a JSON file on disk means the rest is complete.
+        """
         os.makedirs(self.cache_dir, exist_ok=True)
         path = self.cache_path(index.video_id)
+        for emb, final in zip((index.audio_emb, index.video_emb), self.embedding_paths(index.video_id)):
+            if emb is None:
+                continue
+            with open(final + ".tmp", "wb") as f:
+                np.save(f, np.asarray(emb, dtype=np.float16))
+            os.replace(final + ".tmp", final)
         with open(path + ".tmp", "w") as f:
             json.dump(index.to_dict(), f)
         os.replace(path + ".tmp", path)
@@ -152,9 +185,9 @@ class Indexer:
         audio_db = window_audio_db(env_db, cfg.envelope_frame, grid, cfg.audio_window)
         if cfg.trim_silence:
             windows = [media.trim_to_audible(w, cfg.sample_rate, cfg.silence_floor_db) for w in windows]
-        clap_matrix = self.clap.score_windows(
-            windows, sound_texts,
-            progress=lambda done, total: report(0.1 + 0.3 * done / total, "clap"))
+        audio_emb = self.clap.embed_windows(
+            windows, progress=lambda done, total: report(0.1 + 0.3 * done / total, "clap"))
+        clap_matrix = audio_emb @ self.clap.embed_text(sound_texts).T   # cosine, as score_windows computes it
         raw = models.class_scores(clap_matrix, sound_texts, sound_prompts)
         t_clap = time.perf_counter()
 
@@ -164,7 +197,7 @@ class Indexer:
         clips = [[frames[i] for i in media.frame_indices_for_window(
                     pts, t, cfg.video_window, cfg.video_frames)] for t in grid]
         motion = [media.window_motion(clip) for clip in clips]
-        cosine, logits = self.xclip.score_windows(
+        cosine, logits, video_emb = self.xclip.score_and_embed(
             clips, action_texts,
             progress=lambda done, total: report(0.4 + 0.6 * done / total, "xclip"))
         if cfg.action_score_mode == "softmax":
@@ -183,6 +216,8 @@ class Indexer:
                      "xclip_s": t_end - t_clap, "total_s": t_end - t_start},
             device=self.device or "",
             audio_db=audio_db, motion=motion,
+            audio_emb=np.asarray(audio_emb, dtype=np.float32),
+            video_emb=np.asarray(video_emb, dtype=np.float32),
         )
         self._save(index)
         report(1.0, "done")

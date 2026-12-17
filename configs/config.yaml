@@ -92,6 +92,16 @@ classes:
     norm: {lo: 0.15, hi: 0.35}
     threshold: 0.5
 
+# Free-text search (T21): any description, ranked. Not used by calibration or evaluation.
+free_text:
+  p_min: 0.5            # a window is a candidate if its softmax probability vs. the background prompts is >= this
+  z_min: 2.0            # ... and its robust z-score within this video is >= this
+  strong_p: 0.75        # "strong" result: confidence >= strong_p and peak z >= strong_z
+  strong_z: 3.0
+  max_results: 10
+  sound_background: ["silence", "people talking", "music", "background noise", "wind blowing", "traffic", "a crowd of people"]
+  picture_background: ["a still scene where nothing happens", "people talking", "an empty room", "a landscape", "text on a screen"]
+
 # Used only by notebook 03 diagnostics (PLAN.md §15 item 6 and the scope's "swinging door" concern).
 diagnostics:
   door_prompt_sets:

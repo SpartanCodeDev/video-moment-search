@@ -47,11 +47,9 @@ class ClapScorer:
             self._text_cache[key] = torch.nn.functional.normalize(emb.float(), dim=-1)
         return self._text_cache[key]
 
-    def score_windows(self, windows: list[np.ndarray], texts: list[str],
-                      progress=None) -> np.ndarray:
-        """(N, T) cosine similarity of every audio window with every text."""
+    def embed_windows(self, windows: list[np.ndarray], progress=None) -> np.ndarray:
+        """(N, D) float32, L2-normalized audio embeddings (the features score_windows compares with text)."""
         import torch
-        text_emb = self.embed_texts(texts)
         rows, done = [], 0
         for batch in _batches(windows, self.batch_size):
             # Calling the feature extractor directly works the same across transformers versions.
@@ -62,13 +60,31 @@ class ClapScorer:
             with torch.no_grad():
                 audio_emb = self.model.get_audio_features(**features)
             audio_emb = torch.nn.functional.normalize(audio_emb.float(), dim=-1)
-            rows.append((audio_emb @ text_emb.T).cpu().numpy())
+            rows.append(audio_emb.cpu().numpy())
             done += len(batch)
             if progress:
                 progress(done, len(windows))
         if not rows:
-            return np.zeros((0, len(texts)), dtype=np.float32)
+            return np.zeros((0, self.model.config.projection_dim), dtype=np.float32)
         return np.concatenate(rows).astype(np.float32)
+
+    def embed_text(self, texts: list[str]) -> np.ndarray:
+        """(T, D) float32, L2-normalized text embeddings (free-text search, T21)."""
+        return self.embed_texts(list(texts)).cpu().numpy().astype(np.float32)
+
+    @property
+    def logit_scale(self) -> float:
+        """CLAP's learned temperature for audio-text similarity (14.3 if the model has none)."""
+        try:
+            return float(self.model.logit_scale_a.exp())
+        except AttributeError:
+            return 14.3
+
+    def score_windows(self, windows: list[np.ndarray], texts: list[str],
+                      progress=None) -> np.ndarray:
+        """(N, T) cosine similarity of every audio window with every text."""
+        text_emb = self.embed_text(texts)
+        return (self.embed_windows(windows, progress) @ text_emb.T).astype(np.float32)
 
 
 class XClipScorer:
@@ -80,19 +96,21 @@ class XClipScorer:
         self.batch_size = batch_size
         self.model = XCLIPModel.from_pretrained(model_name).to(device).eval()
         self.processor = XCLIPProcessor.from_pretrained(model_name)
+        self._text_cache: dict[tuple, np.ndarray] = {}
 
-    def score_windows(self, clips: list[list[np.ndarray]], texts: list[str],
-                      progress=None) -> tuple[np.ndarray, np.ndarray]:
-        """Returns (cosine (N, T), logits (N, T)) for N clips of 8 RGB frames each.
+    def score_and_embed(self, clips: list[list[np.ndarray]], texts: list[str],
+                        progress=None) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """Returns (cosine (N, T), logits (N, T), video_emb (N, D)) for N clips of 8 RGB frames each.
 
         X-CLIP's text features depend on the video ("video-conditioned prompts"),
         so we must run the full model and read logits_per_video; dividing by the
-        logit scale turns the logits back into cosine similarities.
+        logit scale turns the logits back into cosine similarities. The video
+        embeddings come from the same forward pass (L2-normalized, float32).
         """
         import torch
         tokens = self.processor.tokenizer(texts, padding=True, return_tensors="pt")
         tokens = {k: v.to(self.device) for k, v in tokens.items()}
-        cos_rows, logit_rows, done = [], [], 0
+        cos_rows, logit_rows, emb_rows, done = [], [], [], 0
         for batch in _batches(clips, self.batch_size):
             pixels = self.processor(videos=[list(c) for c in batch],
                                     return_tensors="pt")["pixel_values"].to(self.device)
@@ -101,16 +119,50 @@ class XClipScorer:
                                  attention_mask=tokens["attention_mask"], pixel_values=pixels)
                 logits = out.logits_per_video.float()
                 cosine = logits / self.model.logit_scale.exp().float()
+                video_emb = torch.nn.functional.normalize(out.video_embeds.float(), dim=-1)
             logit_rows.append(logits.cpu().numpy())
             cos_rows.append(cosine.cpu().numpy())
+            emb_rows.append(video_emb.cpu().numpy())
             done += len(batch)
             if progress:
                 progress(done, len(clips))
         if not cos_rows:
             empty = np.zeros((0, len(texts)), dtype=np.float32)
-            return empty, empty.copy()
+            return empty, empty.copy(), np.zeros((0, self.model.config.projection_dim), dtype=np.float32)
         return (np.concatenate(cos_rows).astype(np.float32),
-                np.concatenate(logit_rows).astype(np.float32))
+                np.concatenate(logit_rows).astype(np.float32),
+                np.concatenate(emb_rows).astype(np.float32))
+
+    def score_windows(self, clips: list[list[np.ndarray]], texts: list[str],
+                      progress=None) -> tuple[np.ndarray, np.ndarray]:
+        """Returns (cosine (N, T), logits (N, T)); see score_and_embed."""
+        cosine, logits, _ = self.score_and_embed(clips, texts, progress)
+        return cosine, logits
+
+    def embed_text(self, texts: list[str]) -> np.ndarray:
+        """(T, D) float32, L2-normalized plain text features (free-text search, T21).
+
+        These are NOT video-conditioned, which is what lets us compare any text
+        with the stored video embeddings without re-running the video.
+        """
+        import torch
+        key = tuple(texts)
+        if key not in self._text_cache:
+            tokens = self.processor.tokenizer(list(texts), padding=True, return_tensors="pt")
+            tokens = {k: v.to(self.device) for k, v in tokens.items()}
+            with torch.no_grad():
+                emb = self.model.get_text_features(input_ids=tokens["input_ids"],
+                                                   attention_mask=tokens["attention_mask"])
+            emb = torch.nn.functional.normalize(emb.float(), dim=-1)
+            if len(self._text_cache) > 256:     # queries are few; just keep the cache small
+                self._text_cache.clear()
+            self._text_cache[key] = emb.cpu().numpy().astype(np.float32)
+        return self._text_cache[key]
+
+    @property
+    def logit_scale(self) -> float:
+        """X-CLIP's learned temperature (about 100)."""
+        return float(self.model.logit_scale.exp())
 
 
 def class_scores(matrix: np.ndarray, texts: list[str],
