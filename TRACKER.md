@@ -1,7 +1,7 @@
 # Project tracker (planner-owned)
 
 The planner updates this file every time the user reports back. It is the one place that says **who does what next**.
-Writer and reviewer: read it, never edit it. Last update: **13 Dec 2026, 16:10 PKT**.
+Writer and reviewer: read it, never edit it. Last update: **17 Dec 2026, 23:50 PKT**.
 
 ## How tracking works
 - The **writer** pushes commits prefixed with the card ID → the planner sees them in `git log`.
@@ -11,9 +11,9 @@ Writer and reviewer: read it, never edit it. Last update: **13 Dec 2026, 16:10 P
 ## Track A — `main` (the app people use)
 | Item | Writer | Reviewer | User (Colab) | Next action |
 |---|---|---|---|---|
-| T18 own videos, answer key, auto-jump, messages | ✅ pushed `ba60856` | pre-check done (5 points, all accepted); **full review pending** | after approval: 4 checks in notebook 05 | Reviewer: `Review T18.` |
+| T18 own videos, answer key, auto-jump, messages | ✅ pushed `ba60856`; planner check 17 Dec: all 185 tests pass | pre-check done (5 points, all accepted); **full review pending** | after approval: 4 checks in notebook 05 | Reviewer: `Review T18.` |
 | T19 timeline under the video | not started | — | after approval: screenshot of both doc clips | Writer: `Do T19.` (can start now) |
-| DATA FIX door annotation f123 → **f152** | — (planner did it) | — | **re-run notebooks 01 → 03 → 04** in a fresh runtime | User: notebook 01 now |
+| DATA FIX door annotation f123 → **f152** | — (planner did it; 17 Dec: checked that all 29 clips keep the right answer type, val 30 / test 56 queries) | — | **re-run notebooks 01 → 03 → 04** in a fresh runtime — not done yet | User: notebook 01 now |
 | New calibration (`configs/calibration.json`) | — | — | notebook 03 → send JSON | Planner commits |
 | New results + FINDINGS + viva guide | — | — | notebook 04 → send screenshots / zip | Planner rewrites FINDINGS + PDF |
 
