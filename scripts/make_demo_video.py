@@ -1,4 +1,4 @@
-"""Build the ~50-second "documentary" demo video from real Wikimedia Commons clips.
+"""Build the ~54-second "documentary" demo video from real Wikimedia Commons clips.
 
     python scripts/make_demo_video.py            # writes data/demo/demo_documentary.mp4 (+ .json)
 
@@ -24,14 +24,16 @@ from vms.data_prep import USER_AGENT, _strip_html  # noqa: E402
 # Scenes in the order they appear. start=None means "the loudest `length` seconds of the file"
 # (for the jet: the take-off roar). `queries` are the free-text searches that should land here.
 SCENES = [
-    {"key": "subway_door", "title": "R211_Door_Closing.webm", "start": 3.0, "length": 10.0,
-     "about": "New York subway train: doors open, chime, doors close",
-     "queries": ["subway doors closing", "a door chime"]},
     {"key": "church_bells", "title": "Campanes_església_de_Sant_Bartomeu_i_Santa_Tecla_de_Sitges.webm",
      "start": 0.0, "length": 15.0, "about": "Church bells ringing in Sitges, Spain",
      "queries": ["church bells", "bells ringing"]},
+    {"key": "subway_door", "title": "R211_Door_Closing.webm", "start": 0.0, "length": 9.1,
+     "about": "New York subway train doors (this clip has no sound: picture search only)",
+     "queries": []},
+    {"key": "rooster", "title": "A_Rooster_of_Candi_Sari,_in_Monochrome.webm", "start": None, "length": 10.0,
+     "about": "A rooster at Candi Sari, Indonesia", "queries": ["a rooster crowing"]},
     {"key": "fighter_jet", "title": "F-16_Take_off,_Performance_and_Landing_@_Farnborough_Airshow_2008.ogv",
-     "start": None, "length": 20.0, "about": "F-16 fighter jet at the Farnborough Airshow",
+     "start": None, "length": 19.5, "about": "F-16 fighter jet at the Farnborough Airshow",
      "queries": ["jet engine", "a fighter jet taking off"]},
 ]
 # Searches for things that are NOT in the demo: they should give no confident result.
@@ -86,7 +88,9 @@ def duration_of(path: str) -> float:
 
 
 def loudest_start(path: str, length: float) -> float:
-    """Start time of the loudest `length`-second stretch (0.5-s steps)."""
+    """Start time of the loudest `length`-second stretch (0.5-s steps); 0 for a file without sound."""
+    if not has_audio(path):
+        return 0.0
     raw = subprocess.run(["ffmpeg", "-v", "error", "-i", path, "-vn", "-ac", "1", "-ar", "8000",
                           "-f", "f32le", "-"], capture_output=True, check=True).stdout
     audio = np.frombuffer(raw, dtype=np.float32)
@@ -99,15 +103,28 @@ def loudest_start(path: str, length: float) -> float:
     return float(np.argmax(sums) * 0.5)
 
 
+def has_audio(path: str) -> bool:
+    out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a", "-show_entries", "stream=index",
+                          "-of", "csv=p=0", path], capture_output=True, text=True).stdout
+    return bool(out.strip())
+
+
 def cut_scene(src: str, start: float, length: float, dst: str) -> None:
-    """One scene as a uniform 640x360 / 30 fps / 48 kHz mono clip, with loudness evened out."""
+    """One scene as a uniform 640x360 / 30 fps / 48 kHz mono clip, with loudness evened out.
+
+    A source without sound gets a silent track (never sound from somewhere else)."""
     vf = (f"scale={W}:{H}:force_original_aspect_ratio=decrease,pad={W}:{H}:(ow-iw)/2:(oh-ih)/2,"
           f"setsar=1,fps={FPS},fade=t=in:d={FADE},fade=t=out:st={length - FADE}:d={FADE}")
-    af = f"loudnorm=I=-20:TP=-2,afade=t=in:d={FADE},afade=t=out:st={length - FADE}:d={FADE}"
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", f"{start}", "-t", f"{length}", "-i", src,
-                    "-vf", vf, "-af", af, "-ar", str(SR), "-ac", "1",
-                    "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p",
-                    "-c:a", "aac", "-b:a", "128k", dst], check=True)
+    cmd = ["ffmpeg", "-v", "error", "-y", "-ss", f"{start}", "-t", f"{length}", "-i", src]
+    if has_audio(src):
+        cmd += ["-map", "0:v:0", "-map", "0:a:0",
+                "-af", f"loudnorm=I=-20:TP=-2,afade=t=in:d={FADE},afade=t=out:st={length - FADE}:d={FADE}"]
+    else:
+        cmd += ["-f", "lavfi", "-t", f"{length}", "-i", f"anullsrc=r={SR}:cl=mono", "-map", "0:v:0", "-map", "1:a:0"]
+    cmd += ["-vf", vf, "-ar", str(SR), "-ac", "1", "-t", f"{length}",
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p",
+            "-c:a", "aac", "-b:a", "128k", dst]
+    subprocess.run(cmd, check=True)
 
 
 def main(out_dir: str = os.path.join(ROOT, "data", "demo")) -> str:

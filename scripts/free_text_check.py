@@ -23,7 +23,8 @@ from vms.free_search import free_search  # noqa: E402
 from vms.indexer import Indexer  # noqa: E402
 
 CLIP_QUERIES = {"a gunshot": "gunshot", "a dog barking": "dog_bark"}
-PICTURE_QUERIES = {"an airplane": "fighter_jet", "a church": "church_bells", "a subway train": "subway_door"}
+PICTURE_QUERIES = {"an airplane": "fighter_jet", "a church tower": "church_bells", "a subway train": "subway_door",
+                   "a chicken": "rooster"}
 
 
 def overlaps(a_start, a_end, b_start, b_end) -> bool:
