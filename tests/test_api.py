@@ -448,3 +448,19 @@ def test_normal_query_unchanged_by_t18(cfg, tmp_path):
     api_answer = client.post(f"/api/videos/{vid}/search", json={"query": QUERY, "method": "overlap"}).json()
     assert api_answer.pop("mode") == "calibrated"
     assert api_answer == search(indexer.cache[vid], QUERY, cfg, "overlap") and len(api_answer["results"]) == 1
+
+
+def test_demo_video_is_listed_first_and_its_scenes_are_the_answer_key(cfg, tmp_path):
+    import json
+    clips = _samples_with_manifest(tmp_path)
+    with open(f"{clips}/demo_documentary.mp4", "wb") as f:
+        f.write(b"x")
+    scenes = [{"key": "fighter_jet", "about": "F-16 fighter jet", "start": 25.0, "end": 45.0}]
+    with open(f"{clips}/demo_documentary.json", "w") as f:
+        json.dump({"scenes": scenes}, f)
+    client, _, _ = make_client(cfg, tmp_path, samples_dir=clips)
+    names = [s["name"] for s in client.get("/api/samples").json()["samples"]]
+    assert names[0] == "demo_documentary.mp4" and "demo_documentary.json" not in names
+    t = client.get("/api/samples/demo_documentary.mp4/truth").json()
+    assert t == {"available": True, "door_closing": [], "door_opening": [],
+                 "sounds": [{"label": "fighter_jet", "display": "F-16 fighter jet", "start": 25.0, "end": 45.0}]}

@@ -6,6 +6,7 @@ Run in Colab with:  uvicorn app.server:app --port 8000   (notebook 05 does this 
 from __future__ import annotations
 
 import csv
+import json
 import hashlib
 import os
 import re
@@ -124,7 +125,7 @@ def create_app(cfg: AppConfig, indexer, upload_dir: str, samples_dir: str | None
             return {"samples": []}
         names = [n for n in os.listdir(samples_dir)
                  if n.endswith(".mp4") and os.path.isfile(os.path.join(samples_dir, n))]
-        names.sort(key=lambda n: (not n.startswith("test_"), n))   # test_ clips first
+        names.sort(key=lambda n: (not n.startswith("demo_"), not n.startswith("test_"), n))  # demo, then test_ clips
         return {"samples": [{"name": n, "size": os.path.getsize(os.path.join(samples_dir, n))} for n in names]}
 
     def sample_path(name: str) -> str | None:
@@ -155,8 +156,16 @@ def create_app(cfg: AppConfig, indexer, upload_dir: str, samples_dir: str | None
     @app.get("/api/samples/{name}/truth")
     def sample_truth(name: str):
         """Ground truth of a sample clip from events.csv, so the user can check the answers."""
-        if sample_path(name) is None:
+        path = sample_path(name)
+        if path is None:
             return error(404, "Sample not found.")
+        scenes_json = path[:-len(".mp4")] + ".json"   # the demo video: its scene list is the answer key
+        if os.path.isfile(scenes_json):
+            with open(scenes_json) as f:
+                scenes = json.load(f).get("scenes", [])
+            return {"available": True, "door_closing": [], "door_opening": [],
+                    "sounds": [{"label": sc["key"], "display": sc["about"], "start": float(sc["start"]),
+                                "end": float(sc["end"])} for sc in scenes]}
         events_csv = os.path.join(manifest_dir or "", "events.csv")
         if not manifest_dir or not os.path.isfile(events_csv):
             return {"available": False}
