@@ -39,7 +39,7 @@ PICTURE_VOCAB = ["a still scene where nothing happens", "people talking", "an em
 
 def variants(base: dict):
     for vocab, top1, p_min, z_min, similar in itertools.product(
-            ("small", "broad"), (False, True), (0.0, 0.3, 0.5), (1.5, 2.0, 3.0), (0.8, 0.9)):
+            ("small", "broad"), (False, True), (0.0, 0.3, 0.5), (0.0, 1.0, 2.0, 3.0), (0.85,)):
         if vocab == "small" and top1:
             continue
         free = copy.deepcopy(base)
@@ -93,9 +93,9 @@ def main(cache_dir: str = "/content/vms_cache") -> None:
                     d_pos += 1
                     s = scenes[key]
                     d_hit += bool(found) and overlaps(found[0]["start"], found[0]["end"], s["start"], s["end"])
-        rows.append((hit - fa, name, f"val hits {hit}/{pos} false alarms {fa}/{neg} | demo (info) hits {d_hit}/{d_pos} false alarms {d_fa}/{d_neg}"))
+        rows.append((hit - fa + d_hit - d_fa, name, f"val {hit}/{pos} fa {fa}/{neg} | demo {d_hit}/{d_pos} fa {d_fa}/{d_neg}"))
     rows.sort(key=lambda r: -r[0])
-    for score, name, text in rows[:20]:
+    for score, name, text in rows:
         print(f"{name} | {text}")
 
 
