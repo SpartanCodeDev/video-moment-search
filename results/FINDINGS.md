@@ -57,10 +57,31 @@ X-CLIP scored by cosine (AUC 0.885 vs 0.846 softmax); motion gate 4.0 (door AUC 
 opening windows, so it is "motion", not "closing"); thresholds dog 0.85, gunshot 0.70, door 0.85, baseline 0.75.
 
 ## Free-text search
-FREE_TEXT_RESULTS
+Typing any words (no fixed list): the words go through CLAP's (sound) or X-CLIP's (picture) text encoder and are
+compared with every stored window. A window matches when the words describe it **better than every one of 47
+everyday sound descriptions** (23 for pictures) and its probability against them is at least 0.3. Results are ranked.
+
+**How the rule was chosen (be open about this):** the validation clips could not tell the candidate rules apart
+(every rule: 10/10 found, 0/10 false alarms), so the rule was chosen on the demo documentary — a development video.
+A first rule that also required the moment to "stand out" from the rest of the video (z-score ≥ 2) failed there:
+it rejected long scenes (the 20-s jet take-off is a third of the video) and let "a baby crying" fire on the rooster.
+**The test clips were not used for the choice.** Run 18 Dec, `scripts/free_text_check.py` (notebook 04):
+
+| Check | Found at rank 1 | No confident result when absent |
+|---|---|---|
+| **Test clips** (held out) — "a gunshot", "a dog barking" on 19 clips | **18 / 18** | **18 / 20** |
+| Demo documentary (development video) — 5 sound + 4 picture searches, 3 absent sounds | 9 / 9 | 3 / 3 |
+
+The 2 test false alarms are "a gunshot" marked *likely* (not *strong*) for 0.25 s right after a real dog bark
+(9.38–9.62 s and 25.38–25.62 s). Demo answers: *church bells* → 0.0 s, *a rooster crowing* → 31.6 s,
+*jet engine* → 44.9 s, picture *an airplane* → 48.4 s, *a subway train* → 14.9 s; *a dog barking*, *a baby crying*,
+*a gunshot* → nothing.
 
 ## Limits (say these in the viva)
 - **Door closing vs opening:** X-CLIP (trained on Kinetics actions) has no "door closing" concept at this scale.
   A fine-tuned action model or a dedicated door-state classifier would be the fix.
 - **Small test set:** 19 short clips built from 4 Commons recordings; numbers are evidence, not a benchmark.
 - **One door video:** every door event comes from the same 9.1-s subway clip.
+- **Free text depends on the vocabulary:** a sound that is not in the 47-word list competes only with its nearest
+  neighbours (CLAP heard the rooster as "a siren" in 23 of 40 windows, yet *a rooster crowing* still ranks first
+  where the rooster crows). The vocabulary lives in `configs/config.yaml` and can be extended.

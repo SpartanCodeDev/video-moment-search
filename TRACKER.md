@@ -12,12 +12,11 @@ Last update: **18 Dec 2026, 01:00 PKT**. Since 18 Dec the planner chat does all 
 | Test evaluation re-run (notebook 04, 18 Dec) → `results/FINDINGS.md` | this update |
 | T21 free-text search (type any sound / picture; ranked moments; sound/picture/both) | `885fd6c` + planner fix `a3cc259` |
 | Demo documentary (~54 s, real Commons scenes: bells, subway doors, rooster, F-16) | `scripts/make_demo_video.py` |
+| Free-text rule (vocabulary + top-1, `a6587a2`); check: test 18/18 found, 18/20 clean; demo 9/9, 3/3 | `results/FINDINGS.md` |
 
 ## In progress
 | Item | Status |
 |---|---|
-| Free-text decision rule | val clips do not separate the rules (all 10/10, 0 false alarms); diagnosing on the demo video |
-| Free-text check on test clips + demo → FINDINGS | after the rule is fixed |
 | Viva guide PDF with corrected numbers and free-text search | after FINDINGS |
 | Final demo run (notebook 05) in Colab | last step |
 
