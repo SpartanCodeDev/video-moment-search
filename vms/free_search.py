@@ -188,10 +188,10 @@ def _strength(confidence: float, peak_z: float, cfg: AppConfig) -> str:
     return "strong" if confidence >= free["strong_p"] and z_ok else "likely"
 
 
-def _best_guesses(prob: np.ndarray, index: VideoIndex) -> list[dict]:
-    """Up to 3 local maxima of prob, at least 2 s apart, highest first, as weak results."""
+def _best_guesses(prob: np.ndarray, index: VideoIndex, floor: float = 0.0) -> list[dict]:
+    """Up to 3 local maxima of prob (above `floor`), at least 2 s apart, highest first, as weak results."""
     n = len(prob)
-    peaks = [k for k in range(n) if prob[k] > 0
+    peaks = [k for k in range(n) if prob[k] > max(0.0, floor)
              and (k == 0 or prob[k] >= prob[k - 1]) and (k == n - 1 or prob[k] >= prob[k + 1])]
     chosen: list[int] = []
     for k in sorted(peaks, key=lambda k: (-prob[k], k)):
@@ -254,7 +254,8 @@ def free_search(index: VideoIndex, text: str, cfg: AppConfig, encoders, mode_hin
 
     message = None
     if not results:
-        results = _best_guesses(scores["sound" if query.kind == "both" else used[0]]["prob"], index)
+        results = _best_guesses(scores["sound" if query.kind == "both" else used[0]]["prob"], index,
+                                float(cfg.free_text.get("guess_min", 0.0)))
         message = WEAK_MESSAGE if results else NO_MATCH
 
     timeline = {"duration": float(index.duration), "grid": [round(float(t), 4) for t in index.grid]}

@@ -285,7 +285,7 @@ def test_search_both_wrong_time_gives_weak_guesses(cfg):
 
 def test_weak_guesses(cfg):
     index = make_index(sound_at=[])                        # nothing matches
-    cfg2 = with_overrides(cfg, free_text={**cfg.free_text, "p_min": 0.99999})
+    cfg2 = with_overrides(cfg, free_text={**cfg.free_text, "p_min": 0.99999, "guess_min": 0.0})
     r = free_search(index, "fighter jet engine", cfg2, encoders())
     assert r["message"] == "No clear match — these are the closest moments."
     guesses = r["results"]
@@ -470,3 +470,10 @@ def test_moments_less_than_merge_gap_apart_are_joined(cfg):
     cfg2 = with_overrides(cfg, free_text={**cfg.free_text, "merge_gap_s": 0.0})
     apart = free_search(index, "fighter jet engine", cfg2, encoders(), "sound")["results"]
     assert len(apart) == 2
+
+
+def test_no_closest_moments_below_guess_min(cfg):
+    index = make_index(sound_at=[])                    # nothing matches: only noise windows
+    out = free_search(index, "fighter jet engine", with_overrides(cfg, free_text={**cfg.free_text, "guess_min": 0.99}),
+                      encoders(), "sound")
+    assert out["results"] == [] and out["message"] == "No match found."
