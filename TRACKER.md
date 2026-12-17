@@ -1,6 +1,6 @@
 # Project tracker (planner-owned)
 
-Last update: **18 Dec 2026, 01:00 PKT**. Since 18 Dec the planner chat does all roles itself
+Last update: **18 Dec 2026, 01:25 PKT**. Since 18 Dec the planner chat does all roles itself
 (plan, write, review, run the Colab notebooks, check the outputs). Delivery: 18 Dec, about 11:20 PKT.
 
 ## Done
@@ -14,11 +14,17 @@ Last update: **18 Dec 2026, 01:00 PKT**. Since 18 Dec the planner chat does all 
 | Demo documentary (~54 s, real Commons scenes: bells, subway doors, rooster, F-16) | `scripts/make_demo_video.py` |
 | Free-text rule (vocabulary + top-1, `a6587a2`); check: test 18/18 found, 18/20 clean; demo 9/9, 3/3 | `results/FINDINGS.md` |
 
-## In progress
-| Item | Status |
+## Checked end to end in Colab (18 Dec, 01:05–01:25, notebook 05 on a T4)
+| Check | Result |
 |---|---|
-| Viva guide PDF with corrected numbers and free-text search | after FINDINGS |
-| Final demo run (notebook 05) in Colab | last step |
+| Notebook 05 "Run all" from a fresh runtime (clips + demo documentary + server + pre-analysis) | all ready; Option A link works (the trycloudflare link failed to open — use Option A or B) |
+| Demo documentary: *jet engine* | jumps to 38.1 s; one moment 38.1–51.9 s |
+| *a dog barking* (absent) | "No match found." |
+| Picture mode: *an airplane* | 48.4–53.4 s (strong), 34.1–46.4 s (likely) |
+| *Find the gunshot sound while the door closes* on doc_overlap / doc_wrongtime | 24.10–24.40 s returned / "No match found." |
+| Upload a non-MP4 (.ogv, longer than 60 s) through the API | converted + trimmed, analysed, *jet engine* found |
+| Free-text check re-run with the final rule | test 18/18 found, 18/20 clean; demo 9/9, 3/3 |
+| All unit tests | pass |
 
 ## Track B — `v2` branch (improvement plan, not for this delivery)
 T10–T17, T20 stay as planned work ("future work" in the viva).

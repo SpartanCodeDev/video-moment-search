@@ -294,7 +294,8 @@ steps([
     "Vocabulary words that mean the same as yours (very similar text) are left out — they <b>are</b> your query.",
     "A window matches only if your words describe it <b>better than every vocabulary word</b> (top-1) and its probability against them "
     "(softmax) is at least 0.3. Silent windows never match a sound.",
-    "Neighbouring matching windows join into one moment. Moments are ranked by confidence: <b>strong</b> (≥ 0.75) or <b>likely</b>.",
+    "Neighbouring matching windows join into one moment (gaps under 1 s are closed, so a 20-s jet take-off is one moment). "
+    "Moments are ranked by confidence: <b>strong</b> (≥ 0.75) or <b>likely</b>. If nothing matches: “No match found.”",
     "Modes: <b>sound</b>, <b>picture</b>, or both joined by “while / when / during” (then the sound moment must overlap the picture moment).",
 ])
 h2("Why the vocabulary matters")
@@ -500,7 +501,7 @@ table([["Do this", "Say this"],
        ["Pick <b>demo_documentary.mp4</b>. Type <b>jet engine</b>.",
         "“We typed a sound. The app jumps straight to the jet take-off — no fixed list of sounds.”"],
        ["Type <b>church bells</b>, then <b>a rooster crowing</b>.", "“Each one jumps to its scene. The timeline shows where the score is high.”"],
-       ["Type <b>a dog barking</b>.", "“There is no dog in this video, so it says there is no clear match instead of guessing.”"],
+       ["Type <b>a dog barking</b>.", "“There is no dog in this video, so it says No match found instead of guessing.”"],
        ["Switch the mode to <b>picture</b>, type <b>an airplane</b>.", "“Now it searches what it sees, with the video model.”"],
        ["Pick <b>test_gun_B_doc_overlap</b>, type <b>Find the gunshot sound while the door closes</b>.",
         "“This is the project question. The gunshot at 24.1 s happens while the door closes, so it is returned.”"],
