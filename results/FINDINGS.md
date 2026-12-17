@@ -15,7 +15,7 @@ Nothing was re-tuned after seeing the test results. Counts: test = 10 positive, 
    times, tIoU ≥ 0.5). X-CLIP's door-closing events never line up with the true closing at tIoU ≥ 0.5 (0 of 38):
    it sees "something moving at the door" but cannot tell opening from closing (mean scores 0.141 / 0.142 / 0.138 for
    closing / opening / still). The overlap rule still works because it only needs the sound to fall **inside** a
-   detected door event, but its 2 misses are sounds at 8.9 s, at the very end of the first closing.
+   detected door event; its misses include the dog bark at 8.9 s, at the very end of the first closing.
 4. **The type-anything search (the app's main use) runs on CLAP alone** and does not depend on the weak door detector —
    see "Free-text search" below.
 
@@ -41,8 +41,8 @@ interval at 30 dB below its peak, the same rule as the ground truth, is what mak
 | gunshot | 0.71 | 1.00 | 0.83 | 14 / 10 |
 | door closing | 0.00 | 0.00 | 0.00 | 95 / 38 |
 
-**Speed:** 14.7 s ± 0.7 s to analyse a 30-s clip on a T4 (decode 1.5 s, CLAP 7.0 s, X-CLIP 6.2 s). After that every
-search on the same video takes well under a second (scores and embeddings are cached).
+**Speed:** 14.7 s ± 0.7 s to analyse a 30-s clip on a T4 (decode 1.5 s, CLAP 7.0 s, X-CLIP 6.2 s). After that, new searches on the
+same video reuse the cached scores and embeddings, so only the typed words are encoded.
 
 ## Validation (10 clips, the clips the settings were chosen on)
 
