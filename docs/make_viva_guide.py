@@ -464,7 +464,7 @@ bullets(["Training on labelled clips adds about 8 points. Fine-tuning beats the 
          "Biggest gains: hen 0% → 100%, chirping birds 25% → 88%. Remaining mix-ups: laughing ↔ coughing, helicopter ↔ airplane.",
          "The fine-tuned classifier starts from the zero-shot text vectors, so training starts at zero-shot accuracy and improves.",
          "Runs in about 6 minutes on a free Colab T4. Curves and plots are in results/finetune/."])
-box("Say this: “We first used CLAP zero-shot. Then we trained it: a linear probe on frozen features reached 94.7%, and fine-tuning "
+box("“We first used CLAP zero-shot. Then we trained it: a linear probe on frozen features reached 94.7%, and fine-tuning "
     "its last audio stage reached 95.2%, up from 87.0% zero-shot on the ESC-50 test fold.”", "say")
 
 # 12
