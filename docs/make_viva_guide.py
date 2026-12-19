@@ -213,7 +213,7 @@ story.append(Spacer(1, 26))
 h2("What is inside")
 table([["Part", "Topic", "Part", "Topic"],
        ["1", "The project in one minute", "10", "Calibration (choosing settings)"],
-       ["2", "Key words", "11", "Results"],
+       ["2", "Key words", "11", "Results + training experiment"],
        ["3", "How the system works", "12", "What the results mean"],
        ["4", "Free-text search (type anything)", "13", "Limitations"],
        ["5", "The timing rules", "14", "Future work"],
@@ -452,6 +452,21 @@ p("<b>Free text</b> (Part 4): 18 of 18 found at rank 1 on the test clips, 18 of 
 p("<b>Speed:</b> about <b>14.7 s</b> to analyse a 30-s clip on a free Colab T4 GPU (decode 1.5 s, CLAP 7.0 s, X-CLIP 6.2 s). "
   "Searching again reuses the saved embeddings.")
 
+h2("Deep learning experiment: training CLAP on ESC-50 (notebook 06)")
+p("<b>ESC-50</b> is a public benchmark: 2,000 five-second clips, 50 everyday sound classes, 5 folds. We trained on folds 1–3 "
+  "(1,200 clips), picked the best epoch on fold 4, and tested once on fold 5 (400 clips).")
+table([["Version", "What is trained", "Test accuracy"],
+       ["A. Zero-shot (the app today)", "Nothing", "87.0%"],
+       ["B. Linear probe", "CLAP frozen; a linear classifier on its 512-number embeddings", "94.7%"],
+       ["C. Fine-tuning", "CLAP's last audio stage + projection (26 M of 194 M parameters), backpropagation, 12 epochs, SpecAugment", "<b>95.2%</b>"]],
+      [0.26, 0.56, 0.18], bold_first_col=True)
+bullets(["Training on labelled clips adds about 8 points. Fine-tuning beats the probe by only 2 of 400 clips: say this honestly.",
+         "Biggest gains: hen 0% → 100%, chirping birds 25% → 88%. Remaining mix-ups: laughing ↔ coughing, helicopter ↔ airplane.",
+         "The fine-tuned classifier starts from the zero-shot text vectors, so training starts at zero-shot accuracy and improves.",
+         "Runs in about 6 minutes on a free Colab T4. Curves and plots are in results/finetune/."])
+box("Say this: “We first used CLAP zero-shot. Then we trained it: a linear probe on frozen features reached 94.7%, and fine-tuning "
+    "its last audio stage reached 95.2%, up from 87.0% zero-shot on the ESC-50 test fold.”", "say")
+
 # 12
 h1("12. What the results mean (the honest answer)")
 steps([
@@ -519,6 +534,12 @@ qa("2. Why do you need two models?",
    "CLAP understands sound but cannot see; X-CLIP understands video but cannot hear. We need both, on one timeline.")
 qa("3. What does zero-shot mean, and why did you use it?",
    "The models are used as they are; we only give text. We had no labelled data, and zero-shot is what lets a user type any sound.")
+qa("3b. Did you train or fine-tune any model?",
+   "Yes, in notebook 06. On ESC-50 (50 sound classes), a linear probe on frozen CLAP features reached 94.7% and fine-tuning CLAP's last "
+   "audio stage reached 95.2% test accuracy, up from 87.0% zero-shot. The app still uses zero-shot CLAP so that any typed sound works.")
+qa("3c. Why is fine-tuning only slightly better than the linear probe?",
+   "CLAP's features are already very good, so a trained classifier on top gets most of the gain. With 1,200 training clips, "
+   "unfreezing more layers adds little; 2 clips out of 400 is within run-to-run noise.")
 qa("4. How does free-text search decide that a moment matches?",
    "The typed words must describe the window better than all 47 everyday sound descriptions in our vocabulary (top-1), with probability at "
    "least 0.3 against them. Silent windows never match.")
@@ -576,7 +597,8 @@ table([["Thing", "Number"],
        ["Recognition (F1)", "dog bark 1.00 · gunshot 0.83 · door 0.00"],
        ["Free text (test)", "18 of 18 found · 18 of 20 clean · vocabulary 47 sounds, p ≥ 0.3, top-1"],
        ["Demo documentary", "54 s: bells 0–15 · subway doors 15–24.1 · rooster 24.1–34.1 · jet 34.1–53.6"],
-       ["Speed", "14.7 s per 30-s clip on a T4"]],
+       ["Speed", "14.7 s per 30-s clip on a T4"],
+       ["Training (ESC-50 test)", "zero-shot 87.0% · linear probe 94.7% · fine-tuned 95.2% (26 M parameters, 12 epochs)"]],
       [0.4, 0.6], bold_first_col=True)
 box("One-line summary: two pretrained models look at every quarter-second; you can type any sound and jump to it, and for the timing "
     "question a sound counts only if it overlaps the action — which cut false matches from 11% to 4%.")
