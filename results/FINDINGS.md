@@ -78,11 +78,33 @@ The 2 test false alarms are "a gunshot" marked *likely* (not *strong*) for 0.25 
 *jet engine* → one moment 38.1–51.9 s, picture *an airplane* → 48.4 s, *a subway train* → 14.9 s; *a dog barking*, *a baby crying*,
 *a gunshot* → nothing.
 
+## Deep learning experiment: fine-tuning CLAP on ESC-50 (19 Dec)
+*Notebook 06, `scripts/finetune_clap_esc50.py`, Colab T4, 6.1 minutes. Files: `results/finetune/`.*
+
+ESC-50 = 2,000 five-second clips, 50 everyday sound classes. Train on folds 1–3 (1,200 clips), choose the best epoch
+on fold 4 (400), test on fold 5 (400 clips), which was never used for any choice.
+
+| Version | What is trained | Test accuracy |
+|---|---|---|
+| A. Zero-shot (what the app used) | nothing | 87.0% |
+| B. Linear probe | a linear classifier on frozen CLAP embeddings (best epoch 5) | 94.7% |
+| C. Fine-tuned | CLAP's last audio stage + projection + a cosine classifier started from the zero-shot text vectors: 26.0 M of 193.9 M parameters, 12 epochs, SpecAugment (best epoch 8) | **95.2%** |
+
+- Training on 1,200 labelled clips lifts accuracy by about 8 points over zero-shot (87.0% → 95.2%).
+- Fine-tuning beats the linear probe by only 0.5 points (2 of 400 clips): most of the gain comes from training a
+  classifier on CLAP's features; one run on one split cannot separate B and C.
+- Largest per-class gains: hen 0% → 100%, chirping birds 25% → 88%, washing machine 50% → 100%, insects 62% → 100%.
+- Remaining confusions are sounds that are similar: laughing → coughing (3 clips), helicopter → airplane (2).
+- The t-SNE plot of the 10 ESC-10 classes shows clear clusters both before and after: for those easy classes the
+  embeddings were already well separated; the gains are in the harder classes above.
+- Caveat: CLAP's pre-training data and ESC-50 both draw on Freesound recordings, so zero-shot may be optimistic.
+
 ## Limits (say these in the viva)
 - **Door closing vs opening:** X-CLIP (trained on Kinetics actions) has no "door closing" concept at this scale.
   A fine-tuned action model or a dedicated door-state classifier would be the fix.
 - **Small test set:** 19 short clips built from 4 Commons recordings; numbers are evidence, not a benchmark.
 - **One door video:** every door event comes from the same 9.1-s subway clip.
+- **Training:** the app itself still uses CLAP zero-shot; the fine-tuned model was evaluated on ESC-50 only.
 - **Free text depends on the vocabulary:** a sound that is not in the 47-word list competes only with its nearest
   neighbours (CLAP heard the rooster as "a siren" in 23 of 40 windows, yet *a rooster crowing* still ranks first
   where the rooster crows). The vocabulary lives in `configs/config.yaml` and can be extended.

@@ -27,6 +27,9 @@ Deep learning semester project — Farhan Mahmood (231673), Mustapha Hassan (231
 | False matches when the sound comes at the wrong time | **0.00** | 0.25 |
 
 Sounds are found with exact times (dog bark F1 1.00, gunshot F1 0.83); the door closing itself is the weak part.
+**Deep learning experiment (notebook 06):** on ESC-50 (50 sound classes, 400 test clips), training lifted CLAP from
+87.0% zero-shot to 94.7% (linear probe) and 95.2% (fine-tuning its last audio stage).
+
 Details and limits: [results/FINDINGS.md](results/FINDINGS.md).
 
 ## Run it (Google Colab, T4 GPU)

@@ -294,17 +294,20 @@ def plot_all(out_dir, hist_probe, hist_ft, accs, cm, categories, tsne_before, ts
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
-    fig, ax = plt.subplots(1, 2, figsize=(11, 4))
-    for h, name, col in ((hist_probe, "linear probe", "tab:blue"), (hist_ft, "fine-tuned", "tab:orange")):
-        e = [r["epoch"] for r in h if r["train_loss"] is not None]
-        ax[0].plot(e, [r["train_loss"] for r in h if r["train_loss"] is not None], color=col, ls="--", label=f"{name} train")
-        ax[0].plot([r["epoch"] for r in h], [r["val_loss"] for r in h], color=col, label=f"{name} validation")
-        ax[1].plot(e, [r["train_acc"] for r in h if r["train_acc"] is not None], color=col, ls="--", label=f"{name} train")
-        ax[1].plot([r["epoch"] for r in h], [r["val_acc"] for r in h], color=col, label=f"{name} validation")
-    ax[0].set(title="Loss", xlabel="epoch", ylabel="cross-entropy")
-    ax[1].set(title="Accuracy", xlabel="epoch", ylabel="accuracy", ylim=(0, 1))
-    ax[1].axhline(accs["zero_shot"], color="gray", ls=":", label="zero-shot (test)")
-    ax[1].legend(fontsize=8, loc="lower right")
+    fig, ax = plt.subplots(2, 2, figsize=(11, 7))
+    for r, (h, name, n) in enumerate(((hist_probe, "B. Linear probe (CLAP frozen)", 40),
+                                      (hist_ft, "C. Fine-tuning (last stage unfrozen)", None))):
+        h = h[:n] if n else h
+        tr = [x for x in h if x["train_loss"] is not None]
+        ax[r, 0].plot([x["epoch"] for x in tr], [x["train_loss"] for x in tr], "--", label="train")
+        ax[r, 0].plot([x["epoch"] for x in h], [x["val_loss"] for x in h], label="validation (fold 4)")
+        ax[r, 1].plot([x["epoch"] for x in tr], [x["train_acc"] for x in tr], "--", label="train")
+        ax[r, 1].plot([x["epoch"] for x in h], [x["val_acc"] for x in h], label="validation (fold 4)")
+        ax[r, 1].axhline(accs["zero_shot"], color="tab:red", ls=":", lw=1, label="zero-shot test accuracy")
+        ax[r, 0].set(title=f"{name}: loss", xlabel="epoch", ylabel="cross-entropy")
+        ax[r, 1].set(title=f"{name}: accuracy", xlabel="epoch", ylabel="accuracy", ylim=(0.5, 1.01))
+        ax[r, 0].legend(fontsize=8)
+        ax[r, 1].legend(fontsize=8, loc="lower right")
     fig.tight_layout()
     fig.savefig(os.path.join(out_dir, "curves.png"), dpi=130)
     plt.close(fig)
