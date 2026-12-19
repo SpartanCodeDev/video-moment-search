@@ -37,6 +37,7 @@ Details and limits: [results/FINDINGS.md](results/FINDINGS.md).
 | 2. Check the models | [02_model_check](https://colab.research.google.com/github/SpartanCodeDev/video-moment-search/blob/main/notebooks/02_model_check.ipynb) |
 | 3. Calibrate on validation clips | [03_calibrate](https://colab.research.google.com/github/SpartanCodeDev/video-moment-search/blob/main/notebooks/03_calibrate.ipynb) |
 | 4. Evaluate on test clips (+ free-text check) | [04_evaluate](https://colab.research.google.com/github/SpartanCodeDev/video-moment-search/blob/main/notebooks/04_evaluate.ipynb) |
+| 6. Deep learning: fine-tune CLAP on ESC-50 (zero-shot vs linear probe vs fine-tuning) | [06_finetune_clap](https://colab.research.google.com/github/SpartanCodeDev/video-moment-search/blob/main/notebooks/06_finetune_clap.ipynb) |
 
 The demo notebook builds everything it needs (clips and the demo documentary) on its own. Your own videos work too:
 any format, up to 60 s (longer videos are trimmed), converted automatically.
