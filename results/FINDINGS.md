@@ -99,12 +99,36 @@ on fold 4 (400), test on fold 5 (400 clips), which was never used for any choice
   embeddings were already well separated; the gains are in the harder classes above.
 - Caveat: CLAP's pre-training data and ESC-50 both draw on Freesound recordings, so zero-shot may be optimistic.
 
+## Deep learning experiment 2: fine-tuning X-CLIP on Charades (opening vs closing, 20 Dec)
+*Notebook 07, `scripts/finetune_xclip_charades.py`, Colab T4, 36.6 minutes. Files: `results/xclip_finetune/`.*
+
+Charades (AllenAI) = 9,848 everyday indoor videos with timed action labels. We kept 12 classes, opening vs closing
+for door, window, refrigerator, closet/cabinet, laptop and book, and cut one 2-s clip (8 frames) from the middle of
+each action. Train 1,375 clips, validation 244 (15% of the training videos), test 660 from Charades' official test
+videos (never used for any choice). Chance = 8.3% for the 12 classes, 50% for opening-vs-closing.
+
+| Version | What is trained | Test accuracy (12 classes) | Opening vs closing right | Our door video: windows right |
+|---|---|---|---|---|
+| A. Zero-shot (what the app uses) | nothing | 21.4% | 45.8% | 6 of 14 |
+| B. Linear probe | linear classifier on frozen video embeddings | 27.3% | 53.2% | 7 of 14 |
+| C. Fine-tuned | top 2 vision layers + frame-integration transformer + projection (23.6 M of 196.6 M), 6 epochs | **32.0%** | **55.5%** | **12 of 14** |
+
+- Training helps: +10.6 points on the 12 classes, and on our own subway-door video the fine-tuned model calls the
+  direction right in 12 of 14 windows (zero-shot: 6 of 14, worse than a coin).
+- But the task stays hard: opening-vs-closing on Charades is only 55.5%, a little above chance.
+- Clear overfitting: training accuracy reached 89% while validation stayed near 38% and validation loss rose after
+  epoch 2. 1,375 clips are too few for 23.6 M trainable parameters.
+- On our door video the fine-tuned model is confident during the opening (P(closing) about 0.3) but only just above
+  0.5 during the closing (about 0.55–0.6): the 12 of 14 rests on a thin margin and 14 overlapping windows.
+- Next steps: use all Charades training clips (not 160 per class), stronger regularisation (fewer unfrozen layers,
+  dropout, early stopping), and a temporal model that compares the first and last frames.
+
 ## Limits (say these in the viva)
 - **Door closing vs opening:** X-CLIP (trained on Kinetics actions) has no "door closing" concept at this scale.
   A fine-tuned action model or a dedicated door-state classifier would be the fix.
 - **Small test set:** 19 short clips built from 4 Commons recordings; numbers are evidence, not a benchmark.
 - **One door video:** every door event comes from the same 9.1-s subway clip.
-- **Training:** the app itself still uses CLAP zero-shot; the fine-tuned model was evaluated on ESC-50 only.
+- **Training:** the app itself still uses CLAP and X-CLIP zero-shot; the fine-tuned models were evaluated on ESC-50, Charades and our door video only.
 - **Free text depends on the vocabulary:** a sound that is not in the 47-word list competes only with its nearest
   neighbours (CLAP heard the rooster as "a siren" in 23 of 40 windows, yet *a rooster crowing* still ranks first
   where the rooster crows). The vocabulary lives in `configs/config.yaml` and can be extended.

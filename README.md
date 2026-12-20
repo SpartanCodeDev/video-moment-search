@@ -29,6 +29,8 @@ Deep learning semester project — Farhan Mahmood (231673), Mustapha Hassan (231
 Sounds are found with exact times (dog bark F1 1.00, gunshot F1 0.83); the door closing itself is the weak part.
 **Deep learning experiment (notebook 06):** on ESC-50 (50 sound classes, 400 test clips), training lifted CLAP from
 87.0% zero-shot to 94.7% (linear probe) and 95.2% (fine-tuning its last audio stage).
+**Notebook 07:** fine-tuning X-CLIP on Charades opening/closing clips raised 12-class accuracy from 21.4% to 32.0%,
+and on our own door video the direction was right in 12 of 14 windows (zero-shot: 6 of 14); it overfits on 1,375 clips.
 
 Details and limits: [results/FINDINGS.md](results/FINDINGS.md).
 
