@@ -467,6 +467,23 @@ bullets(["Training on labelled clips adds about 8 points. Fine-tuning beats the 
 box("“We first used CLAP zero-shot. Then we trained it: a linear probe on frozen features reached 94.7%, and fine-tuning "
     "its last audio stage reached 95.2%, up from 87.0% zero-shot on the ESC-50 test fold.”", "say")
 
+h2("Deep learning experiment 2: training X-CLIP on Charades (notebook 07)")
+p("<b>Charades</b> (AllenAI): 9,848 everyday indoor videos with timed action labels. We kept 12 classes, opening vs closing for "
+  "door, window, refrigerator, closet/cabinet, laptop and book, and cut a 2-s clip (8 frames) from each action: 1,375 train, "
+  "244 validation, 660 test clips (official test videos). Chance: 8.3% for 12 classes, 50% for opening vs closing.")
+table([["Version", "12 classes", "Open vs close", "Our door video"],
+       ["A. Zero-shot (the app today)", "21.4%", "45.8%", "6 of 14"],
+       ["B. Linear probe", "27.3%", "53.2%", "7 of 14"],
+       ["C. Fine-tuned (top layers, 23.6 M parameters, 6 epochs)", "<b>32.0%</b>", "<b>55.5%</b>", "<b>12 of 14</b>"]],
+      [0.46, 0.16, 0.18, 0.2], bold_first_col=True)
+bullets(["Training helps most on <b>our own door video</b>: zero-shot was worse than a coin toss (6 of 14), fine-tuned got 12 of 14.",
+         "But it is hard: opening vs closing on Charades is only 55.5%, a little above chance.",
+         "It <b>overfits</b>: training accuracy 89%, validation about 38%. 1,375 clips are too few for 23.6 M trainable weights.",
+         "During the closing, the fine-tuned model is only just above 0.5, so the 12 of 14 rests on a thin margin.",
+         "Clips are never played backwards as augmentation: that would turn “opening” into “closing”."])
+box("“We also fine-tuned X-CLIP on Charades to learn opening vs closing. Accuracy went from 21% to 32%, and on our own door "
+    "video the direction was right in 12 of 14 windows instead of 6. It overfits, so more data and regularisation are the next step.”", "say")
+
 # 12
 h1("12. What the results mean (the honest answer)")
 steps([
@@ -537,6 +554,12 @@ qa("3. What does zero-shot mean, and why did you use it?",
 qa("3b. Did you train or fine-tune any model?",
    "Yes, in notebook 06. On ESC-50 (50 sound classes), a linear probe on frozen CLAP features reached 94.7% and fine-tuning CLAP's last "
    "audio stage reached 95.2% test accuracy, up from 87.0% zero-shot. The app still uses zero-shot CLAP so that any typed sound works.")
+qa("3d. Why is X-CLIP's result so much lower than CLAP's?",
+   "Opening vs closing is a harder problem: the same objects and motion appear in both, only the direction differs, and Charades "
+   "videos are cluttered home recordings. We also had only 1,375 training clips, so the model overfits (89% train vs 38% validation).")
+qa("3e. What does the X-CLIP training mean for your project?",
+   "It targets our weakest part. On our own subway-door video, zero-shot X-CLIP got the direction right in 6 of 14 windows, "
+   "the fine-tuned one in 12 of 14. With more data this would fix the door detector that limits the overlap rule.")
 qa("3c. Why is fine-tuning only slightly better than the linear probe?",
    "CLAP's features are already very good, so a trained classifier on top gets most of the gain. With 1,200 training clips, "
    "unfreezing more layers adds little; 2 clips out of 400 is within run-to-run noise.")
@@ -598,7 +621,8 @@ table([["Thing", "Number"],
        ["Free text (test)", "18 of 18 found · 18 of 20 clean · vocabulary 47 sounds, p ≥ 0.3, top-1"],
        ["Demo documentary", "54 s: bells 0–15 · subway doors 15–24.1 · rooster 24.1–34.1 · jet 34.1–53.6"],
        ["Speed", "14.7 s per 30-s clip on a T4"],
-       ["Training (ESC-50 test)", "zero-shot 87.0% · linear probe 94.7% · fine-tuned 95.2% (26 M parameters, 12 epochs)"]],
+       ["Training CLAP (ESC-50 test)", "zero-shot 87.0% · linear probe 94.7% · fine-tuned 95.2% (26 M parameters, 12 epochs)"],
+       ["Training X-CLIP (Charades, 12 classes)", "21.4% → 27.3% → 32.0% · our door video 6 → 7 → 12 of 14 windows · overfits"]],
       [0.4, 0.6], bold_first_col=True)
 box("One-line summary: two pretrained models look at every quarter-second; you can type any sound and jump to it, and for the timing "
     "question a sound counts only if it overlaps the action — which cut false matches from 11% to 4%.")
