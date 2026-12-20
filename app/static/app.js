@@ -46,12 +46,16 @@ function setStatus(text, isError = false) {
 
 function setProgress(value) {          // value in 0..1, or null to hide the bar
   progressBar.hidden = value === null;
+  statusLine.classList.toggle("busy", value !== null);
   if (value !== null) progressBar.value = value;
 }
 
 function setSearchEnabled(on) {
   queryBox.disabled = methodBox.disabled = modeBox.disabled = searchButton.disabled = !on;
+  for (const b of document.querySelectorAll(".seg")) b.disabled = !on;
 }
+
+const PLACEHOLDER = "Results appear here, best first. Click one to jump to it.";
 
 function showMessage(text) {
   const p = document.createElement("p");
@@ -62,6 +66,15 @@ function showMessage(text) {
 }
 
 const fmt = (t) => Number(t).toFixed(2);
+// Time as m:ss.ss (e.g. 0:38.12), for the moments list.
+const clock = (t) => { const v = Math.max(0, Number(t)); const m = Math.floor(v / 60);
+  return `${m}:${(v - 60 * m).toFixed(2).padStart(5, "0")}`; };
+function el(tag, className, text) {
+  const e = document.createElement(tag);
+  if (className) e.className = className;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
 const display = (label) => displayNames[label] || label;
 
 // ---------- start-up: vocabulary hint and sample list ----------
@@ -96,7 +109,7 @@ function startNewClip() {
   clearTimeout(pollTimer);             // stop polling for the old clip
   pollTimer = null;
   videoId = null;
-  resultsBox.replaceChildren();
+  resultsBox.replaceChildren(paragraph(PLACEHOLDER, "message muted"));
   queryBox.value = "";
   setSearchEnabled(false);
   setProgress(null);
@@ -126,6 +139,7 @@ function showBlob(blob) {
   if (objectUrl) URL.revokeObjectURL(objectUrl);
   objectUrl = URL.createObjectURL(blob);
   video.src = objectUrl;
+  $("screen-empty").hidden = true;
 }
 
 // Shows the clip from a LOCAL object URL (seeking then works even if the server or tunnel
@@ -207,7 +221,7 @@ function pollStatus(gen, delay = POLL_MS) {
 function onReady(s, gen) {
   if (s.converted) playConverted(videoId, gen);   // the browser may not play the original (e.g. HEVC .mov)
   setProgress(null);
-  setStatus("Ready. Type a query and press Search.");
+  setStatus("Ready. Type what you are looking for, or pick an example.");
   setSearchEnabled(true);
   queryBox.focus();
 }
@@ -255,13 +269,42 @@ function describeQuery(q) {
   return q.sound || q.picture || q.text;
 }
 
+function momentButton(rank, start, end, metaNodes, extraClass = "") {
+  const button = el("button", "moment" + extraClass);
+  button.type = "button";
+  const time = el("span", "moment-time");
+  time.append(clock(start), el("span", "to", "–"), clock(end));
+  const meta = el("span", "moment-meta");
+  meta.append(...metaNodes);
+  button.append(el("span", "moment-rank", String(rank)), time, meta);
+  return button;
+}
+
+function meter(value) {
+  const m = el("span", "meter");
+  const fill = el("b");
+  fill.style.width = `${Math.round(Math.max(0, Math.min(1, value)) * 100)}%`;
+  m.title = `confidence ${Number(value).toFixed(2)}`;
+  m.append(fill);
+  return m;
+}
+
 function renderFree(response) {
   const results = response.results;
   const name = describeQuery(response.query);
   const strong = results.filter((r) => r.strength !== "weak");
+  const kind = response.kind === "both" ? "sound + picture" : response.kind;
   const nodes = [];
-  if (response.message) nodes.push(paragraph(response.message));
-  if (results.length === 0) return resultsBox.replaceChildren(...nodes.length ? nodes : [paragraph("No match found.")]);
+  if (results.length === 0) {
+    const v = el("p", "verdict");
+    v.append(el("strong", "", "No match found"), `Nothing in this video sounds or looks enough like “${name}”.`);
+    return resultsBox.replaceChildren(v);
+  }
+  if (response.message) {
+    const v = el("p", "verdict");
+    v.append(el("strong", "", "No clear match"), "These are the closest moments, shown for comparison.");
+    nodes.push(v);
+  }
   let current = -1;
   const select = (i, play) => {
     current = (i + results.length) % results.length;
@@ -270,26 +313,23 @@ function renderFree(response) {
     if (play) video.play(); else video.pause();
   };
   const buttons = results.map((r, i) => {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "result" + (r.strength === "weak" ? " weak" : "");
-    button.textContent = `${i + 1}.  ${fmt(r.start)}–${fmt(r.end)} s · ${name} · `
-      + `confidence ${Number(r.confidence).toFixed(2)} (${r.strength})`;
+    const kindTag = el("span", `kind kind-${response.kind === "picture" ? "picture" : "sound"}`, kind);
+    const button = momentButton(i + 1, r.start, r.end,
+      [kindTag, el("span", "what", name), meter(r.confidence), el("span", `badge badge-${r.strength}`, r.strength)],
+      r.strength === "weak" ? " weak" : "");
     button.addEventListener("click", () => select(i, true));
     return button;
   });
   nodes.push(...buttons);
   if (results.length > 1) {
-    const stepper = document.createElement("div");
-    stepper.className = "stepper";
+    const stepper = el("div", "stepper");
     const step = (label, delta) => {
-      const b = document.createElement("button");
+      const b = el("button", "", label);
       b.type = "button";
-      b.textContent = label;
       b.addEventListener("click", () => select(current + delta, true));
       return b;
     };
-    stepper.append(step("Prev", -1), step("Next", 1));
+    stepper.append(step("Previous", -1), step("Next", 1));
     nodes.push(stepper);
   }
   if (strong.length > 0 && response.kind === "both" && strong[0].sound && strong[0].action) {
@@ -316,17 +356,19 @@ function renderResults(response) {
     return;
   }
   if (response.results.length === 0) {
-    resultsBox.replaceChildren(paragraph("No match found."), paragraph(explanation(response, null), "message explain"));
+    const v = el("p", "verdict");
+    v.append(el("strong", "", "No match found"), explanation(response, null));
+    resultsBox.replaceChildren(v);
     return;
   }
   const explain = paragraph("", "message explain");
-  const buttons = response.results.map((r) => {
+  const buttons = response.results.map((r, i) => {
     const s = r.sound, a = r.action;
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "result";
-    button.textContent = `${display(s.label)} ${fmt(s.start)}–${fmt(s.end)} s · `
-      + `${display(a.label)} ${fmt(a.start)}–${fmt(a.end)} s (overlap ${fmt(r.overlap)} s)`;
+    const pair = el("span", "pair");
+    const row = (cls, label, iv) => { const line = el("span"); line.append(el("span", `kind ${cls}`, label),
+      `${clock(iv.start)}–${clock(iv.end)}`); return line; };
+    pair.append(row("kind-sound", display(s.label), s), row("kind-picture", display(a.label), a));
+    const button = momentButton(i + 1, s.start, s.end, [pair]);
     button.select = (play) => {
       for (const b of buttons) b.classList.toggle("active", b === button);
       explain.textContent = explanation(response, r);
@@ -346,24 +388,21 @@ async function showAnswerKey(name, gen) {
   const r = await api(`api/samples/${encodeURIComponent(name)}/truth`);
   if (gen !== generation || !r.ok || !r.body.available) return;
   const box = $("answer-key");
-  const parts = [];
-  const times = (list) => list.map((iv) => {   // each time is a link that seeks the player there
-    const link = document.createElement("a");
+  const rows = [];                          // [start, end, label]: every time is a link that seeks the player there
+  for (const s of r.body.sounds) rows.push([s.start, s.end, s.display]);
+  for (const iv of r.body.door_closing) rows.push([iv.start, iv.end, "door closes"]);
+  for (const iv of r.body.door_opening) rows.push([iv.start, iv.end, "door opens"]);
+  rows.sort((p, q) => p[0] - q[0]);
+  const list = el("ul", "ak-list");
+  for (const [start, end, label] of rows) {
+    const link = el("a", "", `${clock(start)}–${clock(end)}`);
     link.href = "#";
-    link.textContent = `${fmt(iv.start)}–${fmt(iv.end)} s`;
-    link.addEventListener("click", (e) => { e.preventDefault(); video.currentTime = iv.start; video.pause(); });
-    return link;
-  });
-  for (const s of r.body.sounds) parts.push([`${s.display} at `, times([s])]);
-  if (r.body.door_closing.length) parts.push(["door closes ", times(r.body.door_closing)]);
-  if (r.body.door_opening.length) parts.push(["door opens ", times(r.body.door_opening)]);
-  const nodes = ["Answer key — "];
-  parts.forEach(([label, links], i) => {
-    if (i > 0) nodes.push(" · ");
-    nodes.push(label);
-    links.forEach((link, j) => { if (j > 0) nodes.push(", "); nodes.push(link); });
-  });
-  box.replaceChildren(...nodes);
+    link.addEventListener("click", (e) => { e.preventDefault(); video.currentTime = start; video.pause(); });
+    const li = el("li");
+    li.append(link, el("span", "", label));
+    list.append(li);
+  }
+  box.replaceChildren(el("span", "ak-title", "What is really in this clip (answer key)"), list);
   box.hidden = false;
   Timeline.setTruth(r.body);            // grey answer-key bars on the timeline
 }
@@ -411,6 +450,17 @@ for (const chip of document.querySelectorAll(".chip")) {
   });
 }
 queryBox.addEventListener("keydown", (e) => { if (e.key === "Enter") runSearch(); });
+// Search-in control (Auto / Sound / Picture) drives the hidden #mode select the search request reads.
+for (const seg of document.querySelectorAll(".seg")) {
+  seg.addEventListener("click", () => {
+    modeBox.value = seg.dataset.mode;
+    for (const b of document.querySelectorAll(".seg")) {
+      b.classList.toggle("active", b === seg);
+      b.setAttribute("aria-checked", String(b === seg));
+    }
+    if (queryBox.value.trim() && !searchButton.disabled) runSearch();
+  });
+}
 
 loadVocabulary();
 loadSamples();

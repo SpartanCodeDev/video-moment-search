@@ -13,9 +13,9 @@ const Timeline = (() => {
   const LANE_H = 64;                     // height of one lane in CSS pixels
   const LANE_GAP = 16;
   const COLORS = {
-    sound: "#d9822b", action: "#2f7fd1", joint: "#7d5fb2",
-    key: "#8f97a6", keyLight: "#c9ced8", match: "rgba(46, 160, 67, 0.22)",
-    playhead: "#c0392b", grid: "#e4e7ed", text: "#2b303b", muted: "#6b7280",
+    sound: "#0d7a84", action: "#b8720b", joint: "#6a4fb3",
+    key: "#8a94a2", keyLight: "#ccd3dc", match: "rgba(217, 58, 78, 0.14)",
+    playhead: "#d93a4e", grid: "#e3e8ee", text: "#17202b", muted: "#5a6574",
   };
 
   let data = null;        // the "timeline" object of the last search response
@@ -76,15 +76,15 @@ const Timeline = (() => {
     const y = (v) => scoreBottom - Math.max(0, Math.min(1, v)) * (scoreBottom - scoreTop);
     const color = COLORS[lane.role];
 
-    ctx.fillStyle = "#fafbfc";
+    ctx.fillStyle = "#f4f6f9";
     ctx.fillRect(PAD.left, top, plotWidth(), LANE_H);
     ctx.fillStyle = COLORS.text;
-    ctx.font = "600 13px system-ui, sans-serif";
+    ctx.font = "600 13px \"Space Grotesk\", system-ui, sans-serif";
     ctx.textBaseline = "middle";
     const title = lane.role === "joint" ? "Baseline" : lane.kind === "picture" ? "Picture"
       : lane.role === "sound" ? "Sound" : "Action";
     ctx.fillText(title, 8, top + 14);
-    ctx.font = "12px system-ui, sans-serif";
+    ctx.font = "12px \"IBM Plex Sans\", system-ui, sans-serif";
     ctx.fillStyle = COLORS.muted;
     ctx.fillText(String(lane.display || "").slice(0, 18), 8, top + 32);
 
@@ -131,7 +131,7 @@ const Timeline = (() => {
     const d = data.duration;
     const step = d <= 12 ? 1 : d <= 40 ? 5 : d <= 120 ? 10 : d <= 300 ? 30 : 60;
     ctx.fillStyle = COLORS.muted;
-    ctx.font = "11px system-ui, sans-serif";
+    ctx.font = "11px \"IBM Plex Sans\", system-ui, sans-serif";
     ctx.textBaseline = "top";
     ctx.textAlign = "center";
     for (let t = 0; t <= d + 1e-9; t += step) {

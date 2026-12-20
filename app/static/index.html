@@ -4,66 +4,128 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Video Moment Search</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect x='1' y='7' width='38' height='26' rx='5' fill='%23fff' stroke='%2317202b' stroke-width='2.4'/%3E%3Cpath d='M6 22l3-5 3 9 3-12 3 14 3-9 3 5' fill='none' stroke='%230d7a84' stroke-width='2.4'/%3E%3Cpath d='M29 11v18' stroke='%23d93a4e' stroke-width='2.8'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <main>
-    <h1>Video Moment Search</h1>
-    <p class="help">Upload a video (MP4, MOV, WebM, …; up to 100 MiB — longer than 60 s is trimmed), wait for the analysis, then type what you are looking for (a sound, a picture, or both).</p>
-    <p id="vocab" class="hint"></p>
+  <header class="masthead">
+    <div class="brand">
+      <svg class="brand-mark" viewBox="0 0 40 40" aria-hidden="true">
+        <rect x="1" y="7" width="38" height="26" rx="5" fill="none" stroke="currentColor" stroke-width="2.2"/>
+        <path d="M6 22 l3 -5 l3 9 l3 -12 l3 14 l3 -9 l3 5" fill="none" stroke="var(--sound)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+        <line x1="29" y1="11" x2="29" y2="29" stroke="var(--cue)" stroke-width="2.6" stroke-linecap="round"/>
+      </svg>
+      <div>
+        <h1>Video Moment Search</h1>
+        <p class="tagline">Type what you hear or see. The video jumps to that moment.</p>
+      </div>
+    </div>
+  </header>
 
-    <section class="pickers">
-      <label class="file">Choose a video
-        <input id="file" type="file" accept="video/*,.mp4,.mov,.m4v,.webm,.mkv,.avi">
-      </label>
-      <span id="sample-box" hidden>
-        or
-        <select id="sample-select" aria-label="Sample clip"></select>
-        <button id="sample-button" type="button">Try a sample</button>
-      </span>
+  <main class="workspace">
+    <section class="stage" aria-label="Video">
+      <div class="source-bar">
+        <label class="btn btn-outline file">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 13V3m0 0L6 7m4-4l4 4M3 13v3a1 1 0 001 1h12a1 1 0 001-1v-3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          Upload a video
+          <input id="file" type="file" accept="video/*,.mp4,.mov,.m4v,.webm,.mkv,.avi">
+        </label>
+        <span id="sample-box" class="sample-box" hidden>
+          <span class="or">or try a sample</span>
+          <select id="sample-select" aria-label="Sample clip"></select>
+          <button id="sample-button" class="btn btn-outline" type="button">Load</button>
+        </span>
+      </div>
+
+      <div class="screen">
+        <video id="video" controls playsinline></video>
+        <div id="screen-empty" class="screen-empty">
+          <p class="empty-title">Start with a video</p>
+          <p class="empty-text">Load the demo documentary from the samples, or upload your own clip (any format, up to 100 MB; the first 60 seconds are searched).</p>
+        </div>
+      </div>
+
+      <div class="status-bar">
+        <span id="status" class="status-text">Choose a clip to start.</span>
+        <progress id="progress" max="1" value="0" hidden></progress>
+      </div>
+      <p id="notes" class="notes"></p>
+
+      <section id="timeline-box" class="timeline-box" hidden aria-label="Timeline">
+        <canvas id="timeline" aria-label="Timeline of the scores and matches"></canvas>
+        <ul class="legend">
+          <li><i class="key-line"></i>model score</li>
+          <li><i class="key-dash"></i>threshold</li>
+          <li><i class="key-bar"></i>detected</li>
+          <li><i class="key-truth"></i>answer key</li>
+          <li><i class="key-match"></i>returned moment</li>
+          <li>click to jump</li>
+        </ul>
+      </section>
+      <p id="answer-key" class="answer-key" hidden></p>
     </section>
 
-    <video id="video" controls playsinline></video>
-    <p id="answer-key" class="answer-key" hidden></p>
-    <section id="timeline-box" class="timeline-box" hidden>
-      <canvas id="timeline" aria-label="Timeline of the scores and matches"></canvas>
-      <p class="legend">line = model score (0–1) · dashed = threshold · coloured bar = detected · grey bar = answer key · green = returned match · click to jump</p>
-    </section>
+    <aside class="panel" aria-label="Search">
+      <div class="search-box">
+        <label class="field-label" for="query">What are you looking for?</label>
+        <div class="query-row">
+          <input id="query" type="text" disabled autocomplete="off"
+                 placeholder="jet engine, church bells, a dog barking…">
+          <button id="search-button" class="btn btn-primary" type="button" disabled>Search</button>
+        </div>
 
-    <section class="status">
-      <span id="status">Choose a clip to start.</span>
-      <progress id="progress" max="1" value="0" hidden></progress>
-    </section>
-    <section class="notes-line">
-      <span id="notes" class="notes"></span>
-    </section>
+        <div class="mode-row">
+          <div class="segmented" role="radiogroup" aria-label="Search in">
+            <button type="button" class="seg active" data-mode="auto" role="radio" aria-checked="true" disabled>Auto</button>
+            <button type="button" class="seg" data-mode="sound" role="radio" aria-checked="false" disabled>
+              <i class="dot dot-sound"></i>Sound</button>
+            <button type="button" class="seg" data-mode="picture" role="radio" aria-checked="false" disabled>
+              <i class="dot dot-picture"></i>Picture</button>
+          </div>
+          <select id="mode" aria-hidden="true" tabindex="-1" class="visually-hidden" disabled>
+            <option value="auto">Auto</option>
+            <option value="sound">Sound</option>
+            <option value="picture">Picture</option>
+          </select>
+        </div>
 
-    <section class="search">
-      <input id="query" type="text" aria-label="Query" disabled
-             placeholder="e.g. fighter jet engine · a dog barking · gunshot while the door closes">
-      <select id="mode" aria-label="What are you looking for" disabled>
-        <option value="auto">Auto</option>
-        <option value="sound">Sound</option>
-        <option value="picture">Picture</option>
-      </select>
-      <select id="method" aria-label="Method for known classes" disabled>
-        <option value="overlap">Known classes: overlap rule</option>
-        <option value="baseline">Known classes: baseline</option>
-      </select>
-      <button id="search-button" type="button" disabled>Search</button>
-    </section>
+        <div class="chips" aria-label="Example searches">
+          <button type="button" class="chip">jet engine</button>
+          <button type="button" class="chip">church bells</button>
+          <button type="button" class="chip">a rooster crowing</button>
+          <button type="button" class="chip">a dog barking</button>
+          <button type="button" class="chip chip-wide">Find the gunshot sound while the door closes</button>
+        </div>
 
-    <section class="chips" aria-label="Example queries">
-      <span class="chips-label">Try:</span>
-      <button type="button" class="chip">jet engine</button>
-      <button type="button" class="chip">church bells</button>
-      <button type="button" class="chip">a rooster crowing</button>
-      <button type="button" class="chip">a dog barking</button>
-      <button type="button" class="chip">Find the gunshot sound while the door closes</button>
-    </section>
+        <details class="advanced">
+          <summary>Timing questions</summary>
+          <p id="vocab" class="hint"></p>
+          <label class="field-label small" for="method">Rule for “sound while action”</label>
+          <select id="method" disabled>
+            <option value="overlap">Overlap rule: both must be detected and overlap</option>
+            <option value="baseline">Baseline: average of the two scores</option>
+          </select>
+        </details>
+      </div>
 
-    <section id="results" aria-live="polite"></section>
+      <div class="moments">
+        <h2 class="moments-title">Moments</h2>
+        <div id="results" aria-live="polite">
+          <p class="message muted">Results appear here, best first. Click one to jump to it.</p>
+        </div>
+      </div>
+    </aside>
   </main>
+
+  <footer class="colophon">
+    <div class="how">
+      <div><span class="how-name"><i class="dot dot-sound"></i>Listens</span>CLAP compares 1 s of sound with your words, every 0.25 s.</div>
+      <div><span class="how-name"><i class="dot dot-picture"></i>Watches</span>X-CLIP compares 8 frames from 2 s of video, every 0.25 s.</div>
+      <div><span class="how-name"><i class="dot dot-cue"></i>Jumps</span>Moments that fit your words better than 47 everyday sounds are listed and played.</div>
+    </div>
+    <p class="team">Deep Learning project by Farhan Mahmood, Mustapha Hassan and Qasim Tariq.</p>
+  </footer>
+
   <script src="timeline.js"></script>
   <script src="app.js"></script>
 </body>
