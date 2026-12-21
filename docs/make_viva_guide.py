@@ -530,17 +530,27 @@ steps([
 ])
 h2("During the demo (about 5 minutes)")
 table([["Do this", "Say this"],
-       ["Pick <b>demo_documentary.mp4</b>. Type <b>jet engine</b>.",
+       ["Pick <b>demo_documentary.mp4</b> under “or try a sample”, click <b>Load</b>, then click the <b>jet engine</b> example.",
         "“We typed a sound. The app jumps straight to the jet take-off — no fixed list of sounds.”"],
        ["Type <b>church bells</b>, then <b>a rooster crowing</b>.", "“Each one jumps to its scene. The timeline shows where the score is high.”"],
        ["Type <b>a dog barking</b>.", "“There is no dog in this video, so it says No match found instead of guessing.”"],
-       ["Switch the mode to <b>picture</b>, type <b>an airplane</b>.", "“Now it searches what it sees, with the video model.”"],
+       ["Click <b>Picture</b> (next to Auto and Sound), type <b>an airplane</b>.", "“Now it searches what it sees, with the video model.”"],
        ["Pick <b>test_gun_B_doc_overlap</b>, type <b>Find the gunshot sound while the door closes</b>.",
         "“This is the project question. The gunshot at 24.1 s happens while the door closes, so it is returned.”"],
        ["Pick <b>test_gun_B_doc_wrongtime</b>, same question.", "“Here the shot comes after the door has closed: No match found.”"],
        ["(Optional) upload a short video from your phone.", "“Any format works; it is converted first.”"]],
       [0.45, 0.55])
 box("For the timing question use only <b>gunshot</b> or <b>dog bark</b> with <b>door closes</b>. For free text, short clear sounds work best.", "warn")
+h2("How to read the page (if asked about the interface)")
+table([["Part of the page", "What it shows"],
+       ["Left: video + timeline", "The clip, and under it the score over time: line = model score, dashed = threshold, bars = detected, red line = where the player is. Click the timeline to jump."],
+       ["Right: search box", "Type any sound, or switch to Picture. The examples fill in a search with one click."],
+       ["Right: Moments", "Each result as a card: time range, sound or picture, a confidence bar, and strong / likely. The red card is the moment playing."],
+       ["Answer key (samples only)", "What is really in the clip and when. Each time is a link that jumps there, so you can check a result."],
+       ["Colours", "Teal always means sound, amber means picture, red means the current moment, on the page and on the timeline."],
+       ["Bottom strip", "How it works in three steps: listens (CLAP), watches (X-CLIP), jumps."]],
+      [0.3, 0.7], bold_first_col=True)
+box("If asked: the interface is plain HTML, CSS and JavaScript talking to our FastAPI server; the fonts are bundled, so it needs no internet beyond Colab.", "say")
 
 # 16
 h1("16. Viva questions and answers")
@@ -599,6 +609,9 @@ qa("19. How fast is it?",
    "About 15 s to analyse a 30-s clip on a free T4 GPU. After that, searches reuse the saved embeddings.")
 qa("20. Does it work on other videos?",
    "Free text worked on the demo documentary (four real scenes) and you can upload any video up to 60 s. We have not measured it on a large real dataset yet.")
+qa("20b. Why did you design the interface this way?",
+   "The task is finding a moment, so the video and its timeline get the most space and results are times you can click. "
+   "Colours carry meaning (teal sound, amber picture, red current moment), and the answer key lets anyone check a result.")
 qa("21. How does the web app run?",
    "A FastAPI server inside Google Colab with the GPU. The page is plain HTML and JavaScript, opened through Colab's link or a trycloudflare link.")
 qa("22. What would you improve first?",
